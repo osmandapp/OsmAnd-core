@@ -146,12 +146,12 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
     {
         if (request.zoom >= _coastlineZoom && !coastlineTile)
         {
-            coastlineTileEntry->setState(TileState::Cancelled);
+            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             {
                 QWriteLocker scopedLocker(&coastlineTileEntry->loadedConditionLock);
+                coastlineTileEntry->setState(TileState::Cancelled);
                 coastlineTileEntry->loadedCondition.wakeAll();
             }
-            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             coastlineTileEntry.reset();
         }
 
@@ -652,12 +652,12 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
     {
         if (request.zoom >= _coastlineZoom && !coastlineTile)
         {
-            coastlineTileEntry->setState(TileState::Cancelled);
+            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             {
                 QWriteLocker scopedLocker(&coastlineTileEntry->loadedConditionLock);
+                coastlineTileEntry->setState(TileState::Cancelled);
                 coastlineTileEntry->loadedCondition.wakeAll();
             }
-            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             coastlineTileEntry.reset();
         }
 

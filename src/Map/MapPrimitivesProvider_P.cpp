@@ -162,13 +162,12 @@ bool OsmAnd::MapPrimitivesProvider_P::obtainTiledPrimitives(
 
     const auto cancelEntry = [&]()
     {
-        tileEntry->setState(TileState::Cancelled);
-        {
-            QWriteLocker lock(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
+        // Detach while still Loading, before a retry can unlink the entry during setState().
         _tileReferences.removeEntry(request.tileId, request.zoom,
             [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+        QWriteLocker lock(&tileEntry->loadedConditionLock);
+        tileEntry->setState(TileState::Cancelled);
+        tileEntry->loadedCondition.wakeAll();
     };
     if (queryController->isAborted())
     {
