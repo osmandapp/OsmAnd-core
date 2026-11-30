@@ -84,14 +84,11 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
     if (queryController->isAborted())
         return false;
 
-    const auto empty =
-        []
-        (const std::shared_ptr<TileSharedEntry>& entry) -> bool
-        {
-            return !entry->dataSharedRef;
-        };
-
     std::shared_ptr<TileSharedEntry> coastlineTileEntry;
+    const auto isCurrentEntry = [&coastlineTileEntry](const std::shared_ptr<TileSharedEntry>& entry)
+    {
+        return entry == coastlineTileEntry;
+    };
     std::shared_ptr<ObfMapObjectsProvider::Data> coastlineTile = nullptr;
     TileId overscaledTileId;
     
@@ -132,7 +129,7 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
             // Otherwise consider this coastline tile entry as expired
             if (!coastlineTile)
             {
-                _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, empty);
+                _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
                 coastlineTileEntry.reset();
 
                 if (queryController->isAborted())
@@ -154,7 +151,7 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
                 QWriteLocker scopedLocker(&coastlineTileEntry->loadedConditionLock);
                 coastlineTileEntry->loadedCondition.wakeAll();
             }
-            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, empty);
+            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             coastlineTileEntry.reset();
         }
 
@@ -660,7 +657,7 @@ bool OsmAnd::ObfMapObjectsProvider_P::obtainTiledObfMapObjects(
                 QWriteLocker scopedLocker(&coastlineTileEntry->loadedConditionLock);
                 coastlineTileEntry->loadedCondition.wakeAll();
             }
-            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, empty);
+            _coastlineReferences.removeEntry(overscaledTileId, _coastlineZoom, isCurrentEntry);
             coastlineTileEntry.reset();
         }
 
