@@ -107,7 +107,7 @@ bool OsmAnd::MapObjectsProvider_P::obtainData(
         // In case tile entry is being loaded, wait until it will finish loading
         if (tileEntry->getState() == TileState::Loading)
         {
-            QReadLocker scopedLcoker(&tileEntry->loadedConditionLock);
+            QReadLocker scopedLocker(&tileEntry->loadedConditionLock);
 
             // If tile is in 'Loading' state, wait until it will become 'Loaded'
             while (tileEntry->getState() != TileState::Loaded)
@@ -129,43 +129,35 @@ bool OsmAnd::MapObjectsProvider_P::obtainData(
             if (outData)
                 return true;
 
-            // Otherwise consider this tile entry as expired, remove it from collection (it's safe to do that right now)
-            // This will enable creation of new entry on next loop cycle
-            _tileReferences.removeEntry(request.tileId, request.zoom);
+            // A concurrent waiter may already have replaced the expired entry.
+            _tileReferences.removeEntry(request.tileId, request.zoom,
+                [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
             tileEntry.reset();
         }
     }
 
+    const auto publishTile = [&tileEntry, &outData](const std::shared_ptr<MapObjectsProvider::Data>& data)
+    {
+        {
+            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->dataIsPresent = static_cast<bool>(data);
+            tileEntry->dataWeakRef = data;
+            tileEntry->setState(TileState::Loaded);
+            tileEntry->loadedCondition.wakeAll();
+        }
+        outData = data;
+    };
+
     // Check if there's data for specified zoom level or there
     if (request.zoom > _preparedData->maxZoom || request.zoom < _preparedData->minZoom)
     {
-        // Store flag that there was no data and mark tile entry as 'Loaded'
-        tileEntry->dataIsPresent = false;
-        tileEntry->setState(TileState::Loaded);
-
-        // Notify that tile has been loaded
-        {
-            QWriteLocker scopedLcoker(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
-
-        outData.reset();
+        publishTile(nullptr);
         return true;
     }
     const auto citDataByZoom = _preparedData->dataByZoomLevel.constFind(request.zoom);
     if (citDataByZoom == _preparedData->dataByZoomLevel.cend())
     {
-        // Store flag that there was no data and mark tile entry as 'Loaded'
-        tileEntry->dataIsPresent = false;
-        tileEntry->setState(TileState::Loaded);
-
-        // Notify that tile has been loaded
-        {
-            QWriteLocker scopedLcoker(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
-
-        outData.reset();
+        publishTile(nullptr);
         return true;
     }
 
@@ -181,31 +173,14 @@ bool OsmAnd::MapObjectsProvider_P::obtainData(
             MapSurfaceType::Undefined,
             dataByZoom.mapObjectsList));
 
-        // Publish new tile
-        outData = newTiledData;
-
-        // Store weak reference to new tile and mark it as 'Loaded'
-        tileEntry->dataIsPresent = true;
-        tileEntry->dataWeakRef = newTiledData;
-        tileEntry->setState(TileState::Loaded);
-
+        publishTile(newTiledData);
         return true;
     }
 
     // Otherwise, check if there's common area between zoom area and tile bbox
     if (!dataByZoom.bbox31.contains(tileBBox31) && !dataByZoom.bbox31.intersects(tileBBox31))
     {
-        // Store flag that there was no data and mark tile entry as 'Loaded'
-        tileEntry->dataIsPresent = false;
-        tileEntry->setState(TileState::Loaded);
-
-        // Notify that tile has been loaded
-        {
-            QWriteLocker scopedLcoker(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
-
-        outData.reset();
+        publishTile(nullptr);
         return true;
     }
 
@@ -216,17 +191,7 @@ bool OsmAnd::MapObjectsProvider_P::obtainData(
     // Check if there are map objects for specified tile
     if (mapObjectsInTileBBox.isEmpty())
     {
-        // Store flag that there was no data and mark tile entry as 'Loaded'
-        tileEntry->dataIsPresent = false;
-        tileEntry->setState(TileState::Loaded);
-
-        // Notify that tile has been loaded
-        {
-            QWriteLocker scopedLcoker(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
-
-        outData.reset();
+        publishTile(nullptr);
         return true;
     }
 
@@ -236,14 +201,7 @@ bool OsmAnd::MapObjectsProvider_P::obtainData(
         MapSurfaceType::Undefined,
         mapObjectsInTileBBox));
 
-    // Publish new tile
-    outData = newTiledData;
-
-    // Store weak reference to new tile and mark it as 'Loaded'
-    tileEntry->dataIsPresent = true;
-    tileEntry->dataWeakRef = newTiledData;
-    tileEntry->setState(TileState::Loaded);
-
+    publishTile(newTiledData);
     return true;
 }
 
@@ -255,11 +213,11 @@ OsmAnd::MapObjectsProvider_P::RetainableCacheMetadata::RetainableCacheMetadata(
 
 OsmAnd::MapObjectsProvider_P::RetainableCacheMetadata::~RetainableCacheMetadata()
 {
-    // Remove tile reference from collection. All checks here does not matter,
-    // since entry->tile reference is already expired
+    // Remove the expired entry if it is still in the collection.
     if (const auto tileEntry = tileEntryWeakRef.lock())
     {
         if (const auto link = tileEntry->link.lock())
-            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom);
+            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom,
+                [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
     }
 }

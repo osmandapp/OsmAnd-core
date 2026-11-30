@@ -55,13 +55,16 @@ bool OsmAnd::MapRasterLayerProvider_P::obtainRasterizedTile(
 
     // Obtain offline map primitives tile
     std::shared_ptr<MapPrimitivesProvider::Data> primitivesTile;
-    owner->primitivesProvider->obtainTiledPrimitives(
+    const bool primitivesObtained = owner->primitivesProvider->obtainTiledPrimitives(
         request,
         primitivesTile,
         metric ? metric->findOrAddSubmetricOfType<MapPrimitivesProvider_Metrics::Metric_obtainData>().get() : nullptr);
 
-    if (queryController->isAborted())
+    if (!primitivesObtained || queryController->isAborted())
+    {
+        outData.reset();
         return false;
+    }
 
     if (!primitivesTile || primitivesTile->primitivisedObjects->isEmpty())
     {

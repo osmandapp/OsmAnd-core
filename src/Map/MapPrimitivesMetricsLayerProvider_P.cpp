@@ -48,11 +48,11 @@ bool OsmAnd::MapPrimitivesMetricsLayerProvider_P::obtainData(
 
     // Obtain offline map primitives tile
     std::shared_ptr<MapPrimitivesProvider::Data> primitivesTile;
-    owner->primitivesProvider->obtainTiledPrimitives(request, primitivesTile, &obtainDataMetric);
-    if (!primitivesTile)
+    const bool obtained = owner->primitivesProvider->obtainTiledPrimitives(request, primitivesTile, &obtainDataMetric);
+    if (!obtained || !primitivesTile)
     {
         outData.reset();
-        return true;
+        return obtained;
     }
 
     // Prepare drawing canvas
