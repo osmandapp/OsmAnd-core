@@ -352,6 +352,9 @@ const QString OsmAnd::OnlineRasterMapLayerProvider_P::buildUrlToLoad(const QStri
     if (bbKeyParamIndex != -1)
         return finalUrl.replace(QStringLiteral("{bbox}"), calcBoundingBoxForTile(zoom, x, y));
     
+    if (urlToLoad.contains(QLatin1String("{bbox_3857}")))
+        return finalUrl.replace(QLatin1String("{bbox_3857}"), calcBoundingBox3857ForTile(zoom, x, y));
+    
     return finalUrl
         .replace(QLatin1String("{0}"), QString::number(zoom))
         .replace(QLatin1String("{1}"), QString::number(x))
@@ -388,4 +391,19 @@ const QString OsmAnd::OnlineRasterMapLayerProvider_P::calcBoundingBoxForTile(Zoo
                                  .arg(ymin, 0, 'f', 8)
                                  .arg(xmax, 0, 'f', 8)
                                  .arg(ymax, 0, 'f', 8);
+}
+
+// Tile bounds in EPSG:3857 meters: square, so WMS servers do not have to stretch the image
+const QString OsmAnd::OnlineRasterMapLayerProvider_P::calcBoundingBox3857ForTile(ZoomLevel zoom, int32_t x, int32_t y)
+{
+    const double halfSize = 20037508.342789244;
+    const double tileSize = 2.0 * halfSize / static_cast<double>(1u << zoom);
+    double xmin = -halfSize + x * tileSize;
+    double xmax = -halfSize + (x + 1) * tileSize;
+    double ymin = halfSize - (y + 1) * tileSize;
+    double ymax = halfSize - y * tileSize;
+    return QStringLiteral("%1,%2,%3,%4").arg(xmin, 0, 'f', 4)
+                                 .arg(ymin, 0, 'f', 4)
+                                 .arg(xmax, 0, 'f', 4)
+                                 .arg(ymax, 0, 'f', 4);
 }
