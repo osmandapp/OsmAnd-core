@@ -469,6 +469,21 @@ using namespace OsmAnd;
 %include <OsmAndCore/Callable.h>
 %include <OsmAndCore/CommonTypes.h>
 %include <OsmAndCore/Color.h>
+#ifdef SWIG_JAVA
+    // An indexed point borrows storage from its vector. Keep the vector alive
+    // even for chained calls such as mapObject.getPoints31().get(i).
+    %typemap(javacode) OsmAnd::Point<int32_t> %{
+  private QVectorPointI vectorOwner;
+
+  PointI(long cPtr, QVectorPointI vectorOwner) {
+    this(cPtr, false);
+    this.vectorOwner = vectorOwner;
+  }
+    %}
+    %typemap(javaout) const OsmAnd::Point<int32_t>& QVector<OsmAnd::Point<int32_t>>::get {
+    return new $javaclassname($jnicall, this);
+  }
+#endif
 %include <OsmAndCore/PointsAndAreas.h>
 	%template(PointI) OsmAnd::Point<int32_t>;
 //	%template(PointI64) OsmAnd::Point<int64_t>;
@@ -533,6 +548,21 @@ using namespace OsmAnd;
 %include <OsmAndCore/Data/DataCommonTypes.h>
 %include <OsmAndCore/Data/ObfFile.h>
 %include <OsmAndCore/Data/ObfInfo.h>
+#ifdef SWIG_JAVA
+    // QVectorPointI.get() exposes a mutable element and can detach the vector.
+    // Give Java its own copy-on-write handle so native readers keep their storage.
+    // Call setPoints31() to assign an edited snapshot back to the map object.
+    // Older Java bindings still borrow the result of the original JNI field getter.
+    %typemap(javaout) QVector<OsmAnd::PointI>* OsmAnd::MapObject::points31 {
+    return copyPoints31();
+  }
+    %javamethodmodifiers OsmAnd::MapObject::copyPoints31 "private";
+    %extend OsmAnd::MapObject {
+        QVector<OsmAnd::PointI> copyPoints31() const {
+            return $self->points31;
+        }
+    }
+#endif
 %include <OsmAndCore/Data/MapObject.h>
 %include <OsmAndCore/Data/ObfMapObject.h>
 %include <OsmAndCore/Data/BinaryMapObject.h>
