@@ -102,12 +102,12 @@ bool OsmAnd::GeoTileObjectsProvider_P::obtainData(
 
     if (queryController->isAborted())
     {
-        tileEntry->setState(TileState::Cancelled);
+        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
         {
             QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->setState(TileState::Cancelled);
             tileEntry->loadedCondition.wakeAll();
         }
-        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
         tileEntry.reset();
 
         return false;
@@ -237,12 +237,12 @@ bool OsmAnd::GeoTileObjectsProvider_P::obtainData(
 
     if (!result || queryController->isAborted())
     {
-        tileEntry->setState(TileState::Cancelled);
+        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
         {
             QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->setState(TileState::Cancelled);
             tileEntry->loadedCondition.wakeAll();
         }
-        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
         tileEntry.reset();
 
         return false;

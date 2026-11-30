@@ -386,11 +386,6 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
         [this, &request]
         (const std::shared_ptr<TileEntry>& tileEntry)
         {
-            {
-                QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-                if (tileEntry->setStateIf(TileState::Loading, TileState::Cancelled))
-                    tileEntry->loadedCondition.wakeAll();
-            }
             _tileReferences.removeEntry(
                 request.tileId,
                 request.zoom,
@@ -399,6 +394,9 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
                 {
                     return entry == tileEntry;
                 });
+            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            if (tileEntry->setStateIf(TileState::Loading, TileState::Cancelled))
+                tileEntry->loadedCondition.wakeAll();
         };
 
     std::shared_ptr<TileEntry> tileEntry;
