@@ -3266,6 +3266,12 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::getLocationFromElevatedPoint(
         Utilities::convert31toDouble(cameraLocation, state.zoomLevel);
     auto startPointZ = static_cast<double>(internalState.worldCameraPosition.y);
     double endPointZ = 0.0;
+    if (startPointZ > 0.0)
+    {
+        endPointZ = getWorldElevationOfLocation(
+            state, -_maximumDepthFromSeaLevelInMeters, Utilities::normalizeCoordinates(location, ZoomLevel31));
+        endPoint += (endPoint - startPoint) * (-endPointZ / startPointZ);
+    }
     const auto endTileId = PointD(std::floor(endPoint.x), std::floor(endPoint.y));
     const auto deltaX = endPoint.x - startPoint.x;
     const auto deltaY = endPoint.y - startPoint.y;
@@ -3305,7 +3311,7 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::getLocationFromElevatedPoint(
         if (midPoint == startPoint)
         {
             midPoint = endPoint;
-            midPointZ = 0.0;
+            midPointZ = endPointZ;
         }
         startTileId =
             PointD(std::floor(std::min(startPoint.x, midPoint.x)), std::floor(std::min(startPoint.y, midPoint.y)));
@@ -3371,6 +3377,8 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::getLocationFromElevatedPoint(
                 return true;
             }
         }
+        else if (midPointZ <= 0.0)
+            break;
         startPoint = midPoint;
         startPointZ = midPointZ;
         tilesCount--;
