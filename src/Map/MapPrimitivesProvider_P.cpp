@@ -177,6 +177,11 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
     }
     auto& references = useSymbolsCache ? _symbolTileReferences : _tileReferences;
     const auto detailedZoom = request.detailedZoom != InvalidZoomLevel ? request.detailedZoom : request.zoom;
+    const auto removeEntry = [&]()
+    {
+        references.removeEntry(request.tileId, request.zoom,
+            [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+    };
 
     for (;;)
     {
@@ -216,9 +221,8 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
                 return true;
         }
 
-        // Remove only this entry: another request may have already replaced it.
-        references.removeEntry(request.tileId, request.zoom,
-            [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+        // A cancelled load has no result. Retry without removing another request's replacement.
+        removeEntry();
         tileEntry.reset();
         outTiledPrimitives.reset();
         if (queryController->isAborted())
@@ -227,13 +231,11 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
 
     const auto cancelEntry = [&]()
     {
+        // Unlink while still Loading so a retry cannot race the Cancelled state notification.
+        removeEntry();
+        QWriteLocker lock(&tileEntry->loadedConditionLock);
         tileEntry->setState(TileState::Cancelled);
-        {
-            QWriteLocker lock(&tileEntry->loadedConditionLock);
-            tileEntry->loadedCondition.wakeAll();
-        }
-        references.removeEntry(request.tileId, request.zoom,
-            [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+        tileEntry->loadedCondition.wakeAll();
     };
     if (queryController->isAborted())
     {
