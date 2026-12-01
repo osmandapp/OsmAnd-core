@@ -53,8 +53,14 @@ bool OsmAnd::GeoTileObjectsProvider_P::obtainData(
     if (queryController->isAborted())
         return false;
 
+    const auto empty =
+        []
+        (const std::shared_ptr<TileEntry>& entry) -> bool
+        {
+            return !entry->dataWeakRef.lock();
+        };
+
     std::shared_ptr<TileEntry> tileEntry;
-    const auto isSameEntry = [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; };
 
     for (;;)
     {
@@ -80,34 +86,40 @@ bool OsmAnd::GeoTileObjectsProvider_P::obtainData(
                 REPEAT_UNTIL(tileEntry->loadedCondition.wait(&tileEntry->loadedConditionLock));
         }
 
-        if (tileEntry->getState() == TileState::Loaded)
+        if (!tileEntry->dataIsPresent)
         {
-            if (!tileEntry->dataIsPresent)
-            {
-                outData.reset();
-                return true;
-            }
+            // If there was no data, return same
+            outData.reset();
+            return true;
+        }
+        else
+        {
+            // Otherwise, try to lock tile reference
+            if (tileEntry->getState() == TileState::Loaded)
+                outData = tileEntry->dataWeakRef.lock();
 
-            outData = tileEntry->dataWeakRef.lock();
+            // If successfully locked, just return it
             if (outData)
                 return true;
-        }
 
-        // Retry a cancelled or expired entry without removing another request's replacement.
-        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
-        tileEntry.reset();
-        if (queryController->isAborted())
-            return false;
+            // Otherwise consider this tile entry as expired, remove it from collection (it's safe to do that right now)
+            // This will enable creation of new entry on next loop cycle
+            _tileReferences.removeEntry(request.tileId, request.zoom, empty);
+            tileEntry.reset();
+
+            if (queryController->isAborted())
+                return false;
+        }
     }
 
     if (queryController->isAborted())
     {
-        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
+        tileEntry->setState(TileState::Cancelled);
         {
             QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-            tileEntry->setState(TileState::Cancelled);
             tileEntry->loadedCondition.wakeAll();
         }
+        _tileReferences.removeEntry(request.tileId, request.zoom, empty);
         tileEntry.reset();
 
         return false;
@@ -237,12 +249,12 @@ bool OsmAnd::GeoTileObjectsProvider_P::obtainData(
 
     if (!result || queryController->isAborted())
     {
-        _tileReferences.removeEntry(request.tileId, request.zoom, isSameEntry);
+        tileEntry->setState(TileState::Cancelled);
         {
             QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-            tileEntry->setState(TileState::Cancelled);
             tileEntry->loadedCondition.wakeAll();
         }
+        _tileReferences.removeEntry(request.tileId, request.zoom, empty);
         tileEntry.reset();
 
         return false;

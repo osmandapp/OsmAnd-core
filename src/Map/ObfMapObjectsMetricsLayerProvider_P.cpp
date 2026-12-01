@@ -50,11 +50,11 @@ bool OsmAnd::ObfMapObjectsMetricsLayerProvider_P::obtainData(
 
     // Obtain offline map data tile
     std::shared_ptr<ObfMapObjectsProvider::Data> binaryData;
-    const bool obtained = owner->dataProvider->obtainTiledObfMapObjects(request, binaryData, &obtainDataMetric);
-    if (!obtained || !binaryData)
+    owner->dataProvider->obtainTiledObfMapObjects(request, binaryData, &obtainDataMetric);
+    if (!binaryData)
     {
         outData.reset();
-        return obtained;
+        return true;
     }
 
     // Prepare drawing canvas

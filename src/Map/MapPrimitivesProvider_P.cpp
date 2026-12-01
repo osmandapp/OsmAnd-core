@@ -227,12 +227,13 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
 
     const auto cancelEntry = [&]()
     {
-        // Detach while still Loading, before a retry can unlink the entry during setState().
+        tileEntry->setState(TileState::Cancelled);
+        {
+            QWriteLocker lock(&tileEntry->loadedConditionLock);
+            tileEntry->loadedCondition.wakeAll();
+        }
         references.removeEntry(request.tileId, request.zoom,
             [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
-        QWriteLocker lock(&tileEntry->loadedConditionLock);
-        tileEntry->setState(TileState::Cancelled);
-        tileEntry->loadedCondition.wakeAll();
     };
     if (queryController->isAborted())
     {
@@ -260,14 +261,14 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
     {
         // Obtain map objects data tile
         std::shared_ptr<Metric> submetric;
-        const bool objectsObtained = owner->mapObjectsProvider->obtainTiledMapObjects(
+        owner->mapObjectsProvider->obtainTiledMapObjects(
             request,
             dataTile,
             metric ? &submetric : nullptr);
         if (metric && submetric)
             metric->addOrReplaceSubmetric(submetric);
 
-        if (!objectsObtained || queryController->isAborted())
+        if (queryController->isAborted())
         {
             cancelEntry();
             return false;
