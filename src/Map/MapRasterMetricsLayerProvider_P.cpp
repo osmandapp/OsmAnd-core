@@ -47,11 +47,11 @@ bool OsmAnd::MapRasterMetricsLayerProvider_P::obtainData(
 
     // Obtain offline map primitives tile
     std::shared_ptr<MapRasterLayerProvider::Data> rasterizedTile;
-    const bool obtained = owner->rasterBitmapTileProvider->obtainRasterizedTile(request, rasterizedTile, &obtainDataMetric);
-    if (!obtained || !rasterizedTile)
+    owner->rasterBitmapTileProvider->obtainRasterizedTile(request, rasterizedTile, &obtainDataMetric);
+    if (!rasterizedTile)
     {
         outData.reset();
-        return obtained;
+        return true;
     }
 
     // Prepare drawing canvas

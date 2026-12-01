@@ -200,26 +200,18 @@ void OsmAnd::AmenitySymbolsProvider::Cache::put(
     {
         QWriteLocker scopedLocker(&_lock);
 
-        handler = putUnlocked(tileId, zoom, amenities);
+        auto& storage = _storage[zoom];
+        auto& entry = storage[tileId];
+        entry.amenities = amenities;
+        entry.generation = ++_nextGeneration;
+        _lru.push_back({ tileId, zoom, entry.generation });
+
+        shrinkToCapacityUnlocked();
+        handler = _dataChangedHandler;
     }
     
     if (handler)
         handler();
-}
-
-std::function<void()> OsmAnd::AmenitySymbolsProvider::Cache::putUnlocked(
-    const TileId tileId,
-    const ZoomLevel zoom,
-    const QList<std::shared_ptr<const Amenity>>& amenities)
-{
-    auto& storage = _storage[zoom];
-    auto& entry = storage[tileId];
-    entry.amenities = amenities;
-    entry.generation = ++_nextGeneration;
-    _lru.push_back({ tileId, zoom, entry.generation });
-
-    shrinkToCapacityUnlocked();
-    return _dataChangedHandler;
 }
 
 void OsmAnd::AmenitySymbolsProvider::Cache::remove(const TileId tileId, const ZoomLevel zoom)
@@ -241,19 +233,14 @@ void OsmAnd::AmenitySymbolsProvider::Cache::clear()
     {
         QWriteLocker scopedLocker(&_lock);
 
-        handler = clearUnlocked();
+        for (auto& storage : _storage)
+            storage.clear();
+        _lru.clear();
+        handler = _dataChangedHandler;
     }
     
     if (handler)
         handler();
-}
-
-std::function<void()> OsmAnd::AmenitySymbolsProvider::Cache::clearUnlocked()
-{
-    for (auto& storage : _storage)
-        storage.clear();
-    _lru.clear();
-    return _dataChangedHandler;
 }
 
 void OsmAnd::AmenitySymbolsProvider::Cache::removeEntryUnlocked(const TileId tileId, const ZoomLevel zoom)

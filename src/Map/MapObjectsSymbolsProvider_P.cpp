@@ -81,12 +81,10 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
         tileRequest.tileId = tileId;
 
         std::shared_ptr<MapPrimitivesProvider::Data> tilePrimitives;
-        const bool primitivesObtained = owner->primitivesProvider->obtainTiledPrimitives(tileRequest, tilePrimitives);
-        if (!primitivesObtained || queryController->isAborted())
-        {
-            outData.reset();
+        owner->primitivesProvider->obtainTiledPrimitives(tileRequest, tilePrimitives); 
+
+        if (queryController->isAborted())
             return false;
-        }
 
         if (tilePrimitives)
         {

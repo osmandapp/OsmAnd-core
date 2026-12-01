@@ -184,46 +184,21 @@ bool OsmAnd::AmenitySymbolsProvider_P::shouldDraw(const std::shared_ptr<const Am
 
 void OsmAnd::AmenitySymbolsProvider_P::invalidateTiles()
 {
-    std::function<void()> handler;
-    {
-        QWriteLocker lock(&owner->cache->_lock);
-        _tileGeneration.fetchAndAddOrdered(1);
-        handler = owner->cache->clearUnlocked();
-    }
+    owner->cache->clear();
 
-    // Detach the invalidated entries before a woken waiter can install a replacement.
-    _tileReferences.removeEntries([](const std::shared_ptr<TileEntry>& tileEntry, bool&)
+    QList<std::shared_ptr<TileEntry>> tileEntries;
+    _tileReferences.obtainEntries(&tileEntries);
+    for (const auto& tileEntry : constOf(tileEntries))
     {
+        if (tileEntry->getState() != TileState::Loading)
+            continue;
+
+        tileEntry->setState(TileState::Cancelled);
         QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-        if (tileEntry->getState() != TileState::Loaded)
-        {
-            tileEntry->setState(TileState::Cancelled);
-            tileEntry->loadedCondition.wakeAll();
-        }
-        return true;
-    });
-
-    if (handler)
-        handler();
-}
-
-bool OsmAnd::AmenitySymbolsProvider_P::cacheAmenities(const TileId tileId, const ZoomLevel zoom,
-    const QList<std::shared_ptr<const Amenity>>& amenities, const uint64_t generation)
-{
-    if (owner->cacheSize == 0)
-        return generation == _tileGeneration.loadAcquire();
-
-    std::function<void()> handler;
-    {
-        QWriteLocker lock(&owner->cache->_lock);
-        if (generation != _tileGeneration.loadAcquire())
-            return false;
-        handler = owner->cache->putUnlocked(tileId, zoom, amenities);
+        tileEntry->loadedCondition.wakeAll();
     }
 
-    if (handler)
-        handler();
-    return true;
+    _tileReferences.removeAllEntries();
 }
 
 bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
@@ -264,17 +239,13 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
         {
             return queryController && queryController->isAborted();
         };
-    uint64_t generation = _tileGeneration.loadAcquire();
-    const auto obtainExternalAmenities = [&]()
+    if (owner->externalAmenitiesProvider)
     {
-        externalAmenitiesResponse.amenities.clear();
-        return !owner->externalAmenitiesProvider
-            || owner->externalAmenitiesProvider(request.tileId, request.zoom, isCancelled, externalAmenitiesResponse);
-    };
-    if (!obtainExternalAmenities())
-    {
-        outData.reset();
-        return false;
+        if (!owner->externalAmenitiesProvider(request.tileId, request.zoom, isCancelled, externalAmenitiesResponse))
+        {
+            outData.reset();
+            return false;
+        }
     }
     const auto createSymbolsGroups =
         [this,
@@ -386,6 +357,11 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
         [this, &request]
         (const std::shared_ptr<TileEntry>& tileEntry)
         {
+            tileEntry->setState(TileState::Cancelled);
+            {
+                QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+                tileEntry->loadedCondition.wakeAll();
+            }
             _tileReferences.removeEntry(
                 request.tileId,
                 request.zoom,
@@ -394,26 +370,11 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
                 {
                     return entry == tileEntry;
                 });
-            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-            if (tileEntry->setStateIf(TileState::Loading, TileState::Cancelled))
-                tileEntry->loadedCondition.wakeAll();
         };
 
     std::shared_ptr<TileEntry> tileEntry;
     for (;;)
     {
-        // A retry after invalidation needs the external POIs for the new generation.
-        const auto currentGeneration = _tileGeneration.loadAcquire();
-        if (generation != currentGeneration)
-        {
-            generation = currentGeneration;
-            if (!obtainExternalAmenities())
-            {
-                outData.reset();
-                return false;
-            }
-        }
-
         _tileReferences.obtainOrAllocateEntry(tileEntry, request.tileId, request.zoom,
             []
             (const TiledEntriesCollection<TileEntry>& collection, const TileId tileId, const ZoomLevel zoom) -> TileEntry*
@@ -442,19 +403,32 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
                 outData = cachedData;
                 return true;
             }
-        }
-        else if (tileEntry->getState() == TileState::Loaded)
-        {
-            if (!tileEntry->dataIsPresent)
-            {
-                outData.reset();
-                return true;
-            }
 
-            outData = tileEntry->dataWeakRef.lock();
-            if (outData)
-                return true;
+            _tileReferences.removeEntry(
+                request.tileId,
+                request.zoom,
+                [tileEntry]
+                (const std::shared_ptr<TileEntry>& entry) -> bool
+                {
+                    return entry == tileEntry;
+                });
+            tileEntry.reset();
+
+            if (queryController && queryController->isAborted())
+                return false;
+
+            continue;
         }
+
+        if (!tileEntry->dataIsPresent)
+        {
+            outData.reset();
+            return true;
+        }
+
+        outData = tileEntry->dataWeakRef.lock();
+        if (outData)
+            return true;
 
         _tileReferences.removeEntry(
             request.tileId,
@@ -653,11 +627,8 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
     while (cachedAmenities.size() > kTilePointsLimit)
         cachedAmenities.removeLast();
 
-    if (!cacheAmenities(request.tileId, request.zoom, cachedAmenities, generation))
-    {
-        cancelTileLoading(tileEntry);
-        return false;
-    }
+    if (owner->cacheSize > 0)
+        owner->cache->put(request.tileId, request.zoom, cachedAmenities);
 
     std::shared_ptr<AmenitySymbolsProvider::Data> newData;
     if (!createDataFromAmenities(cachedAmenities, owner->cacheSize == 0 ? tileEntry : nullptr, newData))
@@ -667,17 +638,15 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
         return false;
     }
 
+    outData = newData;
+
+    tileEntry->dataIsPresent = true;
+    tileEntry->dataWeakRef = owner->cacheSize == 0 ? newData : std::weak_ptr<AmenitySymbolsProvider::Data>();
+    tileEntry->setState(TileState::Loaded);
     {
         QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
-        if (tileEntry->getState() != TileState::Loading)
-            return false;
-
-        tileEntry->dataIsPresent = true;
-        tileEntry->dataWeakRef = owner->cacheSize == 0 ? newData : std::weak_ptr<AmenitySymbolsProvider::Data>();
-        tileEntry->setState(TileState::Loaded);
         tileEntry->loadedCondition.wakeAll();
     }
-    outData = newData;
 
     return true;
 }
@@ -697,7 +666,6 @@ OsmAnd::AmenitySymbolsProvider_P::RetainableCacheMetadata::~RetainableCacheMetad
     if (const auto tileEntry = tileEntryWeakRef.lock())
     {
         if (const auto link = tileEntry->link.lock())
-            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom,
-                [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom);
     }
 }

@@ -138,56 +138,69 @@ bool OsmAnd::MapPrimitivesProvider_P::obtainTiledPrimitives(
                 REPEAT_UNTIL(tileEntry->loadedCondition.wait(&tileEntry->loadedConditionLock));
         }
 
-        if (tileEntry->getState() == TileState::Loaded)
+        if (!tileEntry->dataIsPresent)
         {
-            if (!tileEntry->dataIsPresent)
+            // If there was no data, return same
+            outTiledPrimitives.reset();
+            return true;
+        }
+        else
+        {
+            // Otherwise, try to lock tile reference
+            if (tileEntry->getState() == TileState::Loaded)
+                outTiledPrimitives = tileEntry->dataWeakRef.lock();
+
+            if (outTiledPrimitives)
             {
-                outTiledPrimitives.reset();
-                return true;
+                if (request.detailedZoom == InvalidZoomLevel || request.detailedZoom == outTiledPrimitives->detailedZoom)
+                    return true;
+                else
+                    outTiledPrimitives.reset();
             }
 
-            outTiledPrimitives = tileEntry->dataWeakRef.lock();
-            if (outTiledPrimitives && (request.detailedZoom == InvalidZoomLevel
-                || request.detailedZoom == outTiledPrimitives->detailedZoom))
-                return true;
-        }
+            // Otherwise consider this tile entry as expired, remove it from collection (it's safe to do that right now)
+            // This will enable creation of new entry on next loop cycle
+            _tileReferences.removeEntry(request.tileId, request.zoom);
+            tileEntry.reset();
 
-        _tileReferences.removeEntry(request.tileId, request.zoom,
-            [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
-        tileEntry.reset();
-        outTiledPrimitives.reset();
-        if (queryController->isAborted())
-            return false;
+            if (queryController->isAborted())
+                return false;
+        }
     }
 
-    const auto cancelEntry = [&]()
-    {
-        // Detach while still Loading, before a retry can unlink the entry during setState().
-        _tileReferences.removeEntry(request.tileId, request.zoom,
-            [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
-        QWriteLocker lock(&tileEntry->loadedConditionLock);
-        tileEntry->setState(TileState::Cancelled);
-        tileEntry->loadedCondition.wakeAll();
-    };
     if (queryController->isAborted())
     {
-        cancelEntry();
+        tileEntry->setState(TileState::Cancelled);
+        {
+            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->loadedCondition.wakeAll();
+        }
+        _tileReferences.removeEntry(request.tileId, request.zoom);
+        tileEntry.reset();
+
         return false;
     }
 
     // Obtain map objects data tile
     std::shared_ptr<IMapObjectsProvider::Data> dataTile;
     std::shared_ptr<Metric> submetric;
-    const bool objectsObtained = owner->mapObjectsProvider->obtainTiledMapObjects(
+    owner->mapObjectsProvider->obtainTiledMapObjects(
         request,
         dataTile,
         metric ? &submetric : nullptr);
     if (metric && submetric)
         metric->addOrReplaceSubmetric(submetric);
 
-    if (!objectsObtained || queryController->isAborted())
+    if (queryController->isAborted())
     {
-        cancelEntry();
+        tileEntry->setState(TileState::Cancelled);
+        {
+            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->loadedCondition.wakeAll();
+        }
+        _tileReferences.removeEntry(request.tileId, request.zoom);
+        tileEntry.reset();
+
         return false;
     }
 
@@ -272,7 +285,14 @@ bool OsmAnd::MapPrimitivesProvider_P::obtainTiledPrimitives(
 
     if (queryController->isAborted())
     {
-        cancelEntry();
+        tileEntry->setState(TileState::Cancelled);
+        {
+            QWriteLocker scopedLocker(&tileEntry->loadedConditionLock);
+            tileEntry->loadedCondition.wakeAll();
+        }
+        _tileReferences.removeEntry(request.tileId, request.zoom);
+        tileEntry.reset();
+
         return false;
     }
 
@@ -323,7 +343,6 @@ OsmAnd::MapPrimitivesProvider_P::RetainableCacheMetadata::~RetainableCacheMetada
     if (const auto tileEntry = tileEntryWeakRef.lock())
     {
         if (const auto link = tileEntry->link.lock())
-            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom,
-                [&tileEntry](const std::shared_ptr<TileEntry>& entry) { return entry == tileEntry; });
+            link->collection.removeEntry(tileEntry->tileId, tileEntry->zoom);
     }
 }
