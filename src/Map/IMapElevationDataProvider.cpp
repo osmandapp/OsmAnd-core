@@ -118,26 +118,17 @@ bool OsmAnd::IMapElevationDataProvider::Data::getClosestPoint(
         auto height = getInterpolatedValue(coordX, coordY);
         if (height >= rayHeight)
         {
+            auto hitStep = static_cast<float>(index);
             if (index > 0)
             {
-                const auto prevIndex = static_cast<float>(index - 1);
-                const auto prevCoordX = startHeixel.x + rateX * prevIndex;
-                const auto prevCoordY = startHeixel.y + rateY * prevIndex;
                 const auto prevDifference = prevRayHeight - prevHeight;
                 auto distanceFactor = prevDifference / (height - rayHeight + prevDifference);
                 distanceFactor = distanceFactor >= 0.0f && distanceFactor < 1.0f ? distanceFactor : 1.0f;
-                coordX = prevCoordX + (coordX - prevCoordX) * distanceFactor;
-                coordY = prevCoordY + (coordY - prevCoordY) * distanceFactor;
+                hitStep = static_cast<float>(index - 1) + distanceFactor;
             }
-            const auto tileHexelCount = tSize - 3.0f;
-            const auto rayVector = endCoordinates - startCoordinates;
-            const auto length = rayVector.norm();
-            const auto distance =
-                PointF((coordX - startHeixel.x) / tileHexelCount, (coordY - startHeixel.y) / tileHexelCount).norm();
-            const auto factor = std::min(length, distance) / length;
-            outCoordinates = startCoordinates + rayVector * factor;
+            outCoordinates = startCoordinates + (endCoordinates - startCoordinates) * (hitStep / stepCount);
             if (outHeightInMeters)
-                *outHeightInMeters = height;
+                getValue(outCoordinates, *outHeightInMeters);
             return true;
         }
         const auto nextIndex = static_cast<float>(index + 1);
