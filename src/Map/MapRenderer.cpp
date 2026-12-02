@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <algorithm>
+#include <cmath>
 
 #include <OsmAndCore/QtExtensions.h>
 #include <QMutableHashIterator>
@@ -2455,8 +2456,20 @@ static void updateSunAngles(OsmAnd::MapRendererState& state)
         return;
 
     const auto sun = OsmAnd::Utilities::getSunAnglesFromTarget31(state.target31, state.sunTime);
-    state.sunAngle = static_cast<float>(sun.x);
-    state.sunAzimuth = static_cast<float>(sun.y);
+    constexpr double angleThreshold = 360.0 * 100000.0 / (1ULL << 31);
+    if (fabs(sun.x - state.sunAngle) > angleThreshold)
+        state.sunAngle = static_cast<float>(sun.x);
+
+    const auto azimuthDelta = fabs(sun.y - state.sunAzimuth);
+    if (azimuthDelta <= angleThreshold || fabs(sun.x) >= 90.0 - angleThreshold)
+        return;
+
+    const auto arc = azimuthDelta <= 180.0 ? azimuthDelta : fabs(std::remainder(azimuthDelta, 360.0));
+    if (arc > 90.0 || qCos(qDegreesToRadians(sun.x)) * qSin(qDegreesToRadians(arc))
+        > qSin(qDegreesToRadians(angleThreshold)))
+    {
+        state.sunAzimuth = static_cast<float>(sun.y);
+    }
 }
 
 static void setTarget31(OsmAnd::MapRendererState& state, const OsmAnd::PointI& target31)
