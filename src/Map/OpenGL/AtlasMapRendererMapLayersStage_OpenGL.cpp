@@ -1225,9 +1225,11 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
         fragmentShader.append(QStringLiteral(
             "%DynamicsInFragmentShader%                                                                                         ""\n"
             "    {                                                                                                              ""\n"
-            "        float fakeValue = max(texCoordsOffsetAndScale.x, 0.0) * max(transitionPhase.x, 0.0) * texelSize;           ""\n"
-            "        if (min(fakeValue, 0.0) <= 0.0)                                                                            ""\n"
+            "        if (transitionPhase.x >= -1.0 && texelSize > 0.0 &&                                                        ""\n"
+            "            all(greaterThan(texCoordsOffsetAndScale.zw, vec2(0.0))))                                               ""\n"
             "            fromTexture(sampler, texCoords, resultColor);                                                          ""\n"
+            "        else                                                                                                       ""\n"
+            "            resultColor = vec4(0.0);                                                                               ""\n"
             "    }                                                                                                              ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
