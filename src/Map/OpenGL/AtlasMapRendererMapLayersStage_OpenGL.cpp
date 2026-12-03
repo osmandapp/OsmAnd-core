@@ -411,6 +411,18 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayers()
     {
         _maxNumberOfRasterMapLayersInBatch = setupOptions.maxNumberOfRasterMapLayersInBatch;
     }
+
+    // PowerVR D-Series (Pixel 10): in programs with 2+ raster layers the texel fetch through
+    // the sampler passed to getTextureColor()/fromTexture() returns (0,0,0,1), so the map
+    // under weather layers is black (#27196). Draw raster layers one per batch there.
+    const auto renderer = QString::fromLatin1(reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    GL_CHECK_RESULT;
+    if (renderer.contains(QLatin1String("PowerVR D-Series")) && _maxNumberOfRasterMapLayersInBatch > 1)
+    {
+        LogPrintf(LogSeverityLevel::Info, "Raster map layers are drawn one per batch on [%s]", qPrintable(renderer));
+        _maxNumberOfRasterMapLayersInBatch = 1;
+    }
+
     LogPrintf(LogSeverityLevel::Info,
         "Maximal number of raster map layers in a batch is %d (%d by uniforms, %d by varying floats, %d by varying vectors, %d by texture units)",
         _maxNumberOfRasterMapLayersInBatch,
