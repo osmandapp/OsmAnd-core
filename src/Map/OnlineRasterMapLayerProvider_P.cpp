@@ -355,7 +355,11 @@ const QString OsmAnd::OnlineRasterMapLayerProvider_P::buildUrlToLoad(const QStri
     if (urlToLoad.contains(QLatin1String("{bbox_3857}")))
         return finalUrl.replace(QLatin1String("{bbox_3857}"), calcBoundingBox3857ForTile(zoom, x, y));
     
+    // ArcGIS exploded cache layout: L{zz}/R{yhex}/C{xhex}.png
     return finalUrl
+        .replace(QLatin1String("{zz}"), QStringLiteral("%1").arg(static_cast<int>(zoom), 2, 10, QLatin1Char('0')))
+        .replace(QLatin1String("{xhex}"), QStringLiteral("%1").arg(x, 8, 16, QLatin1Char('0')))
+        .replace(QLatin1String("{yhex}"), QStringLiteral("%1").arg(y, 8, 16, QLatin1Char('0')))
         .replace(QLatin1String("{0}"), QString::number(zoom))
         .replace(QLatin1String("{1}"), QString::number(x))
         .replace(QLatin1String("{2}"), QString::number(y))
