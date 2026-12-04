@@ -411,21 +411,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayers()
     {
         _maxNumberOfRasterMapLayersInBatch = setupOptions.maxNumberOfRasterMapLayersInBatch;
     }
-
-    // PowerVR D-Series (Pixel 10): in programs with 2+ raster layers the texel fetch through
-    // the sampler passed to getTextureColor()/fromTexture() returns (0,0,0,1), so the map
-    // under weather layers is black (#27196). Draw raster layers one per batch there.
-    if (_maxNumberOfRasterMapLayersInBatch > 1)
-    {
-        const auto renderer = QString::fromLatin1(reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
-        GL_CHECK_RESULT;
-        if (renderer.contains(QLatin1String("PowerVR D-Series")))
-        {
-            LogPrintf(LogSeverityLevel::Info, "Raster map layers are drawn one per batch on [%s]", qPrintable(renderer));
-            _maxNumberOfRasterMapLayersInBatch = 1;
-        }
-    }
-
     LogPrintf(LogSeverityLevel::Info,
         "Maximal number of raster map layers in a batch is %d (%d by uniforms, %d by varying floats, %d by varying vectors, %d by texture units)",
         _maxNumberOfRasterMapLayersInBatch,
@@ -1086,13 +1071,13 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "uniform lowp vec4 param_fs_backgroundColor;                                                                        ""\n"
             "uniform lowp vec4 param_fs_myLocationColor;                                                                        ""\n"
             "uniform vec4 param_fs_myLocation;                                                                                  ""\n"
-            "uniform vec4 param_fs_myDirection;                                                                                 ""\n"));
+            "uniform vec4 param_fs_myDirection;                                                                                 ""\n"
+            "uniform vec4 param_fs_hillshade;                                                                                   ""\n"));
         const auto& gridsInFragmentShader_2 = QStringLiteral(
             "uniform vec4 param_fs_gridParameters;                                                                              ""\n"
             "uniform lowp vec4 param_fs_primaryGridColor;                                                                       ""\n"
             "uniform lowp vec4 param_fs_secondaryGridColor;                                                                     ""\n");
         fragmentShader.append(QStringLiteral(
-            "uniform vec4 param_fs_hillshade;                                                                                   ""\n"
             "%GridsInFragmentShader_2%                                                                                          ""\n"
             "uniform vec4 param_fs_worldCameraPosition;                                                                         ""\n"
             "uniform vec4 param_fs_mistConfiguration;                                                                           ""\n"
@@ -1131,23 +1116,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    destColor += srcColor * vec4(srcColorMultiplier, srcColorMultiplier,  srcColorMultiplier, 1.0);                ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
-            "void fromTexture(in lowp sampler2D sampler, in vec2 coords, out lowp vec4 destColor)                               ""\n"
-            "{                                                                                                                  ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            "    destColor = SAMPLE_TEXTURE_2D_LOD(sampler, coords, v2f_mipmapLOD);                                             ""\n"
-            "#else // !TEXTURE_LOD_SUPPORTED                                                                                    ""\n"
-            "    destColor = SAMPLE_TEXTURE_2D(sampler, coords);                                                                ""\n"
-            "#endif // TEXTURE_LOD_SUPPORTED                                                                                    ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void getWind(in lowp sampler2D sampler, in vec2 coords, out vec2 windVector)                                       ""\n"
-            "{                                                                                                                  ""\n"
-            "    lowp vec4 windColor;                                                                                           ""\n"
-            "    fromTexture(sampler, coords, windColor);                                                                       ""\n"
-            "    vec2 result = (windColor.rb + windColor.ga * 255.0 - 8.0) * 10.0;                                              ""\n"
-            "    windVector = vec2(result.x, -result.y);                                                                        ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
             "float getRandPixel(in vec2 pixCoords, in vec2 tileSize, in float normSeed)                                         ""\n"
             "{                                                                                                                  ""\n"
             "    vec2 intCoords = floor(pixCoords);                                                                             ""\n"
@@ -1174,77 +1142,70 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    color = vec4(1.0, 1.0, 1.0, alpha);                                                                            ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
-            "void getTextureColor(in vec4 texCoordsOffsetAndScale, in vec4 transitionPhase, in float texelSize,                 ""\n"
-            "        in sampler2D sampler, in vec2 texCoords, out lowp vec4 resultColor)                                        ""\n"
-            "{                                                                                                                  ""\n"));
-        const auto& dynamicsInFragmentShader = QStringLiteral(
-            "    if (transitionPhase.x >= 0.0)                                                                                  ""\n"
-            "    {                                                                                                              ""\n"
-            //       Animate transition between textures
-            "        vec2 leftCoords = texCoords;                                                                               ""\n"
-            "        vec2 rightCoords;                                                                                          ""\n"
-            "        lowp vec4 windColor = vec4(0.0);                                                                           ""\n"
-            "        float halfTexelSize = texelSize / 2.0;                                                                     ""\n"
-            //       Scale two times: to get into tile data without overlap (* 0.8 + 0.1) and to access quadrants (* 0.5)
-            "        leftCoords = leftCoords * 0.4 + 0.05;                                                                      ""\n"
-            "        leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);                                    ""\n"
-            "        leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);                                    ""\n"
-            "        rightCoords = leftCoords + 0.5;                                                                            ""\n"
-            "        vec2 rightWind;                                                                                            ""\n"
-            "        getWind(sampler, rightCoords, rightWind);                                                                  ""\n"
-            //       Scale two times (* 0.8 and * 0.5) and then divide to TileSize3D (/ 100)
-            "        float factor = transitionPhase.y / (v2f_metersPerUnit * 250.0);                                            ""\n"
-            "        vec2 texShift = rightWind * texCoordsOffsetAndScale.zw * factor;                                           ""\n"
-            "        if (transitionPhase.z >= 0.0)                                                                              ""\n"
-            "        {                                                                                                          ""\n"
-            //           Animate wind particles
-            "            float seed = floor(transitionPhase.z) / 10.0;                                                          ""\n"
-            "            float shift = floor(texCoordsOffsetAndScale.y * 10.0) / 100.0;                                         ""\n"
-            "            shift += floor(texCoordsOffsetAndScale.x * 10.0) / 1000.0;                                             ""\n"
-            "            float phase = fract(transitionPhase.z);                                                                ""\n"
-            "            vec2 tileSize = transitionPhase.w / texCoordsOffsetAndScale.zw;                                        ""\n"
-            "            rightCoords.x -= 0.5;                                                                                  ""\n"
-            "            vec2 leftWind;                                                                                         ""\n"
-            "            getWind(sampler, rightCoords, leftWind);                                                               ""\n"
-            "            vec2 windVector = mix(leftWind, rightWind, transitionPhase.x);                                         ""\n"
-            "            vec2 windShift = windVector * texCoordsOffsetAndScale.zw * factor;                                     ""\n"
-            "            vec2 leftShift = windShift * phase;                                                                    ""\n"
-            "            vec2 rightShift = windShift * (1.0 - phase);                                                           ""\n"
-            "            lowp vec4 tmpColor;                                                                                    ""\n"
-            "            lowp vec4 leftColor;                                                                                   ""\n"
-            "            lowp vec4 rightColor;                                                                                  ""\n"
-            "            getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed) + shift, leftColor);        ""\n"
-            "            getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed + 0.1) + shift, tmpColor);   ""\n"
-            "            leftColor = mix(tmpColor, leftColor, clamp(phase + 0.5, 0.0, 1.0));                                    ""\n"
-            "            getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.1) + shift, rightColor);""\n"
-            "            getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.2) + shift, tmpColor);  ""\n"
-            "            rightColor = mix(rightColor, tmpColor, clamp(phase - 0.5, 0.0, 1.0));                                  ""\n"
-            "            windColor = mix(leftColor, rightColor, phase);                                                         ""\n"
-            "        }                                                                                                          ""\n"
-            "        rightCoords = leftCoords;                                                                                  ""\n"
-            "        rightCoords.x += 0.5;                                                                                      ""\n"
-            "        leftCoords -= texShift * transitionPhase.x;                                                                ""\n"
-            "        leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);                                    ""\n"
-            "        leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);                                    ""\n"
-            "        rightCoords += texShift * (1.0 - transitionPhase.x);                                                       ""\n"
-            "        rightCoords.x = clamp(rightCoords.x, 0.5 + halfTexelSize, 1.0 - halfTexelSize);                            ""\n"
-            "        rightCoords.y = clamp(rightCoords.y, halfTexelSize, 0.5 - halfTexelSize);                                  ""\n"
-            "        lowp vec4 texColorLeft;                                                                                    ""\n"
-            "        lowp vec4 texColorRight;                                                                                   ""\n"
-            "        fromTexture(sampler, leftCoords, texColorLeft);                                                            ""\n"
-            "        fromTexture(sampler, rightCoords, texColorRight);                                                          ""\n"
-            "        lowp vec4 texColor = mix(texColorLeft, texColorRight, clamp(transitionPhase.x, 0.0, 1.0));                 ""\n"
-            "        resultColor = vec4(mix(texColor.rgb, windColor.rgb, windColor.a), texColor.a);                             ""\n"
-            "    }                                                                                                              ""\n"
-            "    else                                                                                                           ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%DynamicsInFragmentShader%                                                                                         ""\n"
-            "    {                                                                                                              ""\n"
-            "        float fakeValue = max(texCoordsOffsetAndScale.x, 0.0) * max(transitionPhase.x, 0.0) * texelSize;           ""\n"
-            "        if (min(fakeValue, 0.0) <= 0.0)                                                                            ""\n"
-            "            fromTexture(sampler, texCoords, resultColor);                                                          ""\n"
-            "    }                                                                                                              ""\n"
-            "}                                                                                                                  ""\n"
+            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
+            "#define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D_LOD((layer).sampler, coords, v2f_mipmapLOD)                    ""\n"
+            "#else                                                                                                              ""\n"
+            "#define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D((layer).sampler, coords)                                       ""\n"
+            "#endif                                                                                                             ""\n"
+            // GLSL 1.20 requires the whole macro definition on one line.
+            "#define TRANS_COLOR(layer, texCoords, resultColor)"
+            " do {"
+            "    vec4 transitionPhase = (layer).transitionPhase;"
+            "    vec4 texCoordsOffsetAndScale = (layer).texOffsetAndScale;"
+            //   Animate transition between textures
+            "    vec2 leftCoords = texCoords;"
+            "    vec2 rightCoords;"
+            "    lowp vec4 windColor = vec4(0.0);"
+            "    float halfTexelSize = (layer).texelSize / 2.0;"
+            //   Scale two times: to get into tile data without overlap (* 0.8 + 0.1) and to access quadrants (* 0.5)
+            "    leftCoords = leftCoords * 0.4 + 0.05;"
+            "    leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);"
+            "    leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
+            "    rightCoords = leftCoords + 0.5;"
+            "    lowp vec4 rightWindSample = SAMPLE_TEX(layer, rightCoords);"
+            "    vec2 rightWind = (rightWindSample.rb + rightWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);"
+            //   Scale two times (* 0.8 and * 0.5) and then divide to TileSize3D (/ 100)
+            "    float factor = transitionPhase.y / (v2f_metersPerUnit * 250.0);"
+            "    vec2 texShift = rightWind * texCoordsOffsetAndScale.zw * factor;"
+            "    if (transitionPhase.z >= 0.0)"
+            "    {"
+            //       Animate wind particles
+            "        float seed = floor(transitionPhase.z) / 10.0;"
+            "        float shift = floor(texCoordsOffsetAndScale.y * 10.0) / 100.0;"
+            "        shift += floor(texCoordsOffsetAndScale.x * 10.0) / 1000.0;"
+            "        float phase = fract(transitionPhase.z);"
+            "        vec2 tileSize = transitionPhase.w / texCoordsOffsetAndScale.zw;"
+            "        rightCoords.x -= 0.5;"
+            "        lowp vec4 leftWindSample = SAMPLE_TEX(layer, rightCoords);"
+            "        vec2 leftWind = (leftWindSample.rb + leftWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);"
+            "        vec2 windVector = mix(leftWind, rightWind, transitionPhase.x);"
+            "        vec2 windShift = windVector * texCoordsOffsetAndScale.zw * factor;"
+            "        vec2 leftShift = windShift * phase;"
+            "        vec2 rightShift = windShift * (1.0 - phase);"
+            "        lowp vec4 tmpColor;"
+            "        lowp vec4 leftColor;"
+            "        lowp vec4 rightColor;"
+            "        getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed) + shift, leftColor);"
+            "        getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed + 0.1) + shift, tmpColor);"
+            "        leftColor = mix(tmpColor, leftColor, clamp(phase + 0.5, 0.0, 1.0));"
+            "        getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.1) + shift, rightColor);"
+            "        getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.2) + shift, tmpColor);"
+            "        rightColor = mix(rightColor, tmpColor, clamp(phase - 0.5, 0.0, 1.0));"
+            "        windColor = mix(leftColor, rightColor, phase);"
+            "    }"
+            "    rightCoords = leftCoords;"
+            "    rightCoords.x += 0.5;"
+            "    leftCoords -= texShift * transitionPhase.x;"
+            "    leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);"
+            "    leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
+            "    rightCoords += texShift * (1.0 - transitionPhase.x);"
+            "    rightCoords.x = clamp(rightCoords.x, 0.5 + halfTexelSize, 1.0 - halfTexelSize);"
+            "    rightCoords.y = clamp(rightCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
+            "    lowp vec4 texColorLeft = SAMPLE_TEX(layer, leftCoords);"
+            "    lowp vec4 texColorRight = SAMPLE_TEX(layer, rightCoords);"
+            "    lowp vec4 texColor = mix(texColorLeft, texColorRight, clamp(transitionPhase.x, 0.0, 1.0));"
+            "    resultColor = vec4(mix(texColor.rgb, windColor.rgb, windColor.a), texColor.a);"
+            "} while (false)                                                                                                    ""\n"
             "                                                                                                                   ""\n"
             "float sampleShadowmap(highp vec3 p, float part)                                                                    ""\n"
             "{                                                                                                                  ""\n"
@@ -1379,9 +1340,10 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "                                                                                                                   ""\n"
             //   Mix colors of all layers.
             //   First layer is processed unconditionally, as well as its color is converted to premultiplied alpha.
-            "    getTextureColor(param_fs_rasterTileLayer_0.texOffsetAndScale, param_fs_rasterTileLayer_0.transitionPhase,      ""\n"
-            "        param_fs_rasterTileLayer_0.texelSize, param_fs_rasterTileLayer_0.sampler,                                  ""\n"
-            "        v2f_texCoordsPerLayer_0, finalColor);                                                                      ""\n"
+            "    if (param_fs_rasterTileLayer_0.transitionPhase.x >= 0.0)                                                       ""\n"
+            "        TRANS_COLOR(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0, finalColor);                              ""\n"
+            "    else                                                                                                           ""\n"
+            "        finalColor = SAMPLE_TEX(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0);                              ""\n"
             "    addExtraAlpha(finalColor, param_fs_rasterTileLayer_0.opacityFactor,                                            ""\n"
             "        param_fs_rasterTileLayer_0.isPremultipliedAlpha);                                                          ""\n"
             "    lowp float firstLayerColorFactor = param_fs_rasterTileLayer_0.isPremultipliedAlpha +                           ""\n"
@@ -1484,10 +1446,10 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
         const auto& fragmentShader_perRasterLayer = QString::fromLatin1(
             "    {                                                                                                              ""\n"
             "        lowp vec4 tc;                                                                                              ""\n"
-            "        getTextureColor(param_fs_rasterTileLayer_%rasterLayerIndex%.texOffsetAndScale,                             ""\n"
-            "            param_fs_rasterTileLayer_%rasterLayerIndex%.transitionPhase,                                           ""\n"
-            "            param_fs_rasterTileLayer_%rasterLayerIndex%.texelSize,                                                 ""\n"
-            "            param_fs_rasterTileLayer_%rasterLayerIndex%.sampler, v2f_texCoordsPerLayer_%rasterLayerIndex%, tc);    ""\n"
+            "        if (param_fs_rasterTileLayer_%rasterLayerIndex%.transitionPhase.x >= 0.0)                                  ""\n"
+            "            TRANS_COLOR(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%, tc);""\n"
+            "        else                                                                                                       ""\n"
+            "            tc = SAMPLE_TEX(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%);""\n"
             "        addExtraAlpha(tc, param_fs_rasterTileLayer_%rasterLayerIndex%.opacityFactor,                               ""\n"
             "            param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);                                     ""\n"
             "        mixColors(finalColor, tc, param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);               ""\n"
@@ -1612,10 +1574,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             preprocessedFragmentShader.replace("%GridsInFragmentShader_3%", emptyString);
             preprocessedFragmentShader.replace("%GridsInFragmentShader_4%", emptyString);
         }
-        if ((programFeatures & RenderingFeatures::Dynamics) > 0)
-            preprocessedFragmentShader.replace("%DynamicsInFragmentShader%", dynamicsInFragmentShader);
-        else
-            preprocessedFragmentShader.replace("%DynamicsInFragmentShader%", QString());
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
 
@@ -2054,8 +2012,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
         && currentState.elevationConfiguration.visualizationAlpha > 0.0f;
     const bool withGrids = currentState.gridConfiguration.primaryGrid || currentState.gridConfiguration.secondaryGrid;
     const auto programFeatures = (withHillshade ? static_cast<int>(RenderingFeatures::Hillshade) : 0)
-        | (withGrids ? static_cast<int>(RenderingFeatures::Grids) : 0)
-        | (batch->hasDynamics ? static_cast<int>(RenderingFeatures::Dynamics) : 0);
+        | (withGrids ? static_cast<int>(RenderingFeatures::Grids) : 0);
     const auto wasActivated = activateRasterLayersProgram(
         batchedLayersCount,
         programFeatures,
@@ -3545,7 +3502,6 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
         auto batch = Ref<PerTileBatchedLayers>::New(tileId, true);
         perTileBatchedLayers.push_back(batch);
         batch->elevationResourcesInGPU = elevationResources;
-        batch->hasDynamics = false;
 
         if (elevationOnly)
             stubsStyle = MapStubStyle::Empty;
@@ -3630,9 +3586,6 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
                                 absZoomShift,
                                 PointF(-xSubtile, -ySubtile),
                                 texCoordsScale));
-
-                            if (gpuResource->dateTimeNext - gpuResource->dateTimePrevious > 0)
-                                batch->hasDynamics = true;
                         }
                         else
                         {
@@ -3665,8 +3618,6 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
                     // Exact match, no zoom shift or offset
                     batchedLayer->resourcesInGPU.push_back(Ref<BatchedLayerResource>::New(exactMatchGpuResource));
                     haveMatch = true;
-                    if (exactMatchGpuResource->dateTimeNext - exactMatchGpuResource->dateTimePrevious > 0)
-                        batch->hasDynamics = true;
                 }
             }
             if (!haveMatch)
@@ -3734,9 +3685,6 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
                                             absZoomShift,
                                             PointF(-xSubtile, -ySubtile),
                                             texCoordsScale));
-
-                                        if (gpuResource->dateTimeNext - gpuResource->dateTimePrevious > 0)
-                                            batch->hasDynamics = true;
                                     }
                                     else
                                     {
@@ -3775,9 +3723,6 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
                                     -absZoomShift,
                                     texCoordsOffset,
                                     texCoordsScale));
-
-                                if (gpuResource->dateTimeNext - gpuResource->dateTimePrevious > 0)
-                                    batch->hasDynamics = true;
 
                                 break;
                             }
@@ -3838,11 +3783,9 @@ OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::batchLayersByTiles(
 
             if (!canBeBatched && !batch->layers.isEmpty())
             {
-                bool hasDynamics = batch->hasDynamics;
                 batch = new PerTileBatchedLayers(tileId, false);
                 perTileBatchedLayers.push_back(batch);
                 batch->elevationResourcesInGPU = elevationResources;
-                batch->hasDynamics = hasDynamics;
             }
             batch->layers.push_back(qMove(batchedLayer));
         }
