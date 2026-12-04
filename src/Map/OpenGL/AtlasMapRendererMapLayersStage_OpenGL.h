@@ -94,7 +94,6 @@ namespace OsmAnd
             const TileId tileId;
             const bool containsOriginLayer;
             bool lastBatch;
-            bool hasDynamics;
             QList< Ref<BatchedLayer> > layers;
             std::shared_ptr<QList<Ref<ElevationResource>>> elevationResourcesInGPU;
 
@@ -138,9 +137,8 @@ namespace OsmAnd
             None = 0,
             Hillshade = 1,
             Grids = 2,
-            Dynamics = 4,
 
-            All = 7
+            All = Hillshade | Grids
         };
 
         struct RasterLayerTileProgram
