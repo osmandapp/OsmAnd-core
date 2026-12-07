@@ -29,6 +29,9 @@ const OsmAnd::ZoomLevel OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::_particle
 // Factor for speed of wind particles (default is 1.0f - for 1 hour per second on _particleConstantSpeedMinZoom)
 const float OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::_particleSpeedFactor = 1.0f;
 
+// Wind particles change cycle (default is 3600.0 that is 1 cycle per second for hourly periods)
+const double OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::_particleCycleTime = 1800.0;
+
 OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::AtlasMapRendererMapLayersStage_OpenGL(AtlasMapRenderer_OpenGL* renderer_)
     : AtlasMapRendererMapLayersStage(renderer_)
     , AtlasMapRendererStageHelper_OpenGL(this)
@@ -195,6 +198,7 @@ OsmAnd::MapRendererStage::StageResult OsmAnd::AtlasMapRendererMapLayersStage_Ope
     GLname lastUsedProgram;
     bool withElevation = true;
     QMap<ZoomLevel, QSet<TileId>> elevatedTiles;
+    const auto frameTimeMs = forShadowmap ? 0 : QDateTime::currentMSecsSinceEpoch();
     auto tilesBegin = internalState.visibleTiles.cbegin();
     layers.clear();
     for (auto itTiles = internalState.visibleTiles.cend(); itTiles != tilesBegin; itTiles--)
@@ -244,7 +248,8 @@ OsmAnd::MapRendererStage::StageResult OsmAnd::AtlasMapRendererMapLayersStage_Ope
                     withElevation,
                     blendingEnabled,
                     shadowMode,
-                    zoomLevel);
+                    zoomLevel,
+                    frameTimeMs);
             }
         }
 
@@ -345,6 +350,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayers()
         1 /*param_fs_myLocationColor*/ +
         1 /*param_fs_myLocation*/ +
         1 /*param_fs_myDirection*/ +
+        1 /*param_fs_windParticleGrid*/ +
         1 /*param_fs_hillshade*/ +
         1 /*param_fs_elevation_scale*/ +
         1 /*param_fs_gridParameters*/ +
@@ -1072,6 +1078,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "uniform lowp vec4 param_fs_myLocationColor;                                                                        ""\n"
             "uniform vec4 param_fs_myLocation;                                                                                  ""\n"
             "uniform vec4 param_fs_myDirection;                                                                                 ""\n"
+            "uniform highp ivec3 param_fs_windParticleGrid;                                                                     ""\n"
             "uniform vec4 param_fs_hillshade;                                                                                   ""\n"));
         const auto& gridsInFragmentShader_2 = QStringLiteral(
             "uniform vec4 param_fs_gridParameters;                                                                              ""\n"
@@ -1116,29 +1123,36 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    destColor += srcColor * vec4(srcColorMultiplier, srcColorMultiplier,  srcColorMultiplier, 1.0);                ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
-            "float getRandPixel(in vec2 pixCoords, in vec2 tileSize, in float normSeed)                                         ""\n"
+            "float getRandPixel(in vec2 pixCoords, in uint seed)                                                                ""\n"
             "{                                                                                                                  ""\n"
-            "    vec2 intCoords = floor(pixCoords);                                                                             ""\n"
-            "    float randValue = abs(fract(sin(dot(intCoords / tileSize + normSeed, vec2(12.9898, 78.233))) * 43758.5453));   ""\n"
-            "    return randValue > 0.98 ? 1.0 : 0.0;                                                                           ""\n"
+            // Resolve the source cell to its owning tile, including wraparound at the edge of the world.
+            "    ivec2 cell = ivec2(floor(pixCoords));                                                                          ""\n"
+            "    int cellsPerTile = param_fs_windParticleGrid.z;                                                                ""\n"
+            "    ivec2 tileOffset = ivec2(floor(vec2(cell) / float(cellsPerTile)));                                             ""\n"
+            "    uint packedTile = uint(param_fs_windParticleGrid.x);                                                           ""\n"
+            "    uvec2 tile = uvec2(packedTile & 0xffu, packedTile >> 8u);                                                      ""\n"
+            "    tile = (tile + uvec2(tileOffset)) & uint(param_fs_windParticleGrid.y);                                         ""\n"
+            "    uvec2 worldCell = tile * uint(cellsPerTile) + uvec2(cell - tileOffset * cellsPerTile);                         ""\n"
+            // Mix the map cell and animation seed, then select 2% of cells for particles.
+            "    uint hash = worldCell.x * 0x9e3779b9u + worldCell.y + seed * 0x85ebca6bu;                                      ""\n"
+            "    hash = (hash ^ (hash >> 16u)) * 0x85ebca6bu;                                                                   ""\n"
+            "    hash = (hash ^ (hash >> 13u)) * 0xc2b2ae35u;                                                                   ""\n"
+            "    return (hash ^ (hash >> 16u)) < 85899346u ? 1.0 : 0.0;                                                         ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
-            "void getParticleColor(in vec2 pixCoords, in vec2 windVector, in vec2 tileSize, in float seed, out lowp vec4 color) ""\n"
+            "void getParticleColor(in vec2 coords, in vec2 windVector, in uint seed, out lowp vec4 color)                       ""\n"
             "{                                                                                                                  ""\n"
-            "    float normSeed = seed * 0.001;                                                                                 ""\n"
             "    float windMagnitude = length(windVector);                                                                      ""\n"
             "    vec2 shift = windMagnitude >= 0.5 ? windVector / windMagnitude : vec2(0.0);                                    ""\n"
-            //   Rescale two times: to get out of tile data without overlap (- 0.1 / 0.8) and to access full texture (/ 0.5)
-            "    vec2 coords = (pixCoords - 0.05) * tileSize / 0.4;                                                             ""\n"
             "    vec2 center = coords + shift;                                                                                  ""\n"
-            "    float nextPixel = 0.5 * getRandPixel(center, tileSize, normSeed);                                              ""\n"
-            "    float prevPixel = getRandPixel(coords - shift, tileSize, normSeed);                                            ""\n"
+            "    float nextPixel = 0.5 * getRandPixel(center, seed);                                                            ""\n"
+            "    float prevPixel = getRandPixel(coords - shift, seed);                                                          ""\n"
             "    center = prevPixel > 0.0 ? coords - shift : center;                                                            ""\n"
-            "    float actPixel = 0.8 * getRandPixel(coords, tileSize, normSeed);                                               ""\n"
+            "    float actPixel = 0.8 * getRandPixel(coords, seed);                                                             ""\n"
             "    center = actPixel > 0.0 ? coords : center;                                                                     ""\n"
             "    float alpha = max(max(actPixel, nextPixel), prevPixel);                                                        ""\n"
             "    vec2 norm = vec2(shift.y, -shift.x);                                                                           ""\n"
-            "    alpha *= clamp(1.0 - 2.0 * abs(dot(norm, coords) - dot(norm, floor(center) + 0.5)), 0.0, 1.0);                 ""\n"
+            "    alpha *= clamp(1.0 - 2.0 * abs(dot(norm, coords - (floor(center) + 0.5))), 0.0, 1.0);                          ""\n"
             "    color = vec4(1.0, 1.0, 1.0, alpha);                                                                            ""\n"
             "}                                                                                                                  ""\n"
             "                                                                                                                   ""\n"
@@ -1170,26 +1184,27 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    if (transitionPhase.z >= 0.0)"
             "    {"
             //       Animate wind particles
-            "        float seed = floor(transitionPhase.z) / 10.0;"
-            "        float shift = floor(texCoordsOffsetAndScale.y * 10.0) / 100.0;"
-            "        shift += floor(texCoordsOffsetAndScale.x * 10.0) / 1000.0;"
+            "        uint seed = uint(transitionPhase.z);"
+            "        uint nextSeed = (seed + 1u) % 10u;"
             "        float phase = fract(transitionPhase.z);"
-            "        vec2 tileSize = transitionPhase.w / texCoordsOffsetAndScale.zw;"
+            "        float cellsPerTile = float(param_fs_windParticleGrid.z);"
+            "        vec2 tileCoords = (texCoords - texCoordsOffsetAndScale.xy) / texCoordsOffsetAndScale.zw;"
             "        rightCoords.x -= 0.5;"
             "        lowp vec4 leftWindSample = SAMPLE_TEX(layer, rightCoords);"
             "        vec2 leftWind = (leftWindSample.rb + leftWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);"
             "        vec2 windVector = mix(leftWind, rightWind, transitionPhase.x);"
-            "        vec2 windShift = windVector * texCoordsOffsetAndScale.zw * factor;"
-            "        vec2 leftShift = windShift * phase;"
-            "        vec2 rightShift = windShift * (1.0 - phase);"
+            //       Convert the displacement from weather texture coordinates to units of one map tile.
+            "        vec2 windShift = windVector * (factor * transitionPhase.w / 0.4);"
+            "        vec2 leftCells = (tileCoords - windShift * phase) * cellsPerTile;"
+            "        vec2 rightCells = (tileCoords + windShift * (1.0 - phase)) * cellsPerTile;"
             "        lowp vec4 tmpColor;"
             "        lowp vec4 leftColor;"
             "        lowp vec4 rightColor;"
-            "        getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed) + shift, leftColor);"
-            "        getParticleColor(leftCoords - leftShift, windVector, tileSize, fract(seed + 0.1) + shift, tmpColor);"
+            "        getParticleColor(leftCells, windVector, seed, leftColor);"
+            "        getParticleColor(leftCells, windVector, nextSeed, tmpColor);"
             "        leftColor = mix(tmpColor, leftColor, clamp(phase + 0.5, 0.0, 1.0));"
-            "        getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.1) + shift, rightColor);"
-            "        getParticleColor(leftCoords + rightShift, windVector, tileSize, fract(seed + 0.2) + shift, tmpColor);"
+            "        getParticleColor(rightCells, windVector, nextSeed, rightColor);"
+            "        getParticleColor(rightCells, windVector, (seed + 2u) % 10u, tmpColor);"
             "        rightColor = mix(rightColor, tmpColor, clamp(phase - 0.5, 0.0, 1.0));"
             "        windColor = mix(leftColor, rightColor, phase);"
             "    }"
@@ -1322,7 +1337,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    secondaryColor.a *= aF;                                                                                        ""\n"
             "                                                                                                                   ""\n");
         fragmentShader.append(QStringLiteral(
-            //   Calculate colors of grids
             "%GridsInFragmentShader_3%                                                                                          ""\n"
             //   Calculate mist color
             "    lowp vec4 mistColor = param_fs_mistColor;                                                                      ""\n"
@@ -1354,7 +1368,10 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "    finalColor = mix(firstColor, finalColor, param_fs_blendingEnabled);                                            ""\n"
             "                                                                                                                   ""\n"
             "%UnrolledPerRasterLayerProcessingCode%                                                                             ""\n"
-            "                                                                                                                   ""\n"));
+            "                                                                                                                   ""\n"
+            "    float sunlight = dot(normalize(v2f_normal), -param_fs_hillshade.xyz);                                          ""\n"
+            "    float hsFactor = 0.0;                                                                                          ""\n"
+            "    bool withHillshade = param_fs_hillshade.w > 0.0;                                                               ""\n"));
         const auto& HillshadeInFragmentShader_2 = QStringLiteral(
             "    if (param_fs_lastBatch > 0.0 && withHillshade)                                                                 ""\n"
             "    {                                                                                                              ""\n"
@@ -1379,9 +1396,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "        hsFactor = min((0.7 - hsLight) / (hsLight < 0.7 ? 0.7 : 1.5), 1.0);                                        ""\n"
             "    }                                                                                                              ""\n");
         fragmentShader.append(QStringLiteral(
-            "    float sunlight = dot(normalize(v2f_normal), -param_fs_hillshade.xyz);                                          ""\n"
-            "    float hsFactor = 0.0;                                                                                          ""\n"
-            "    bool withHillshade = param_fs_hillshade.w > 0.0;                                                               ""\n"
             "%HillshadeInFragmentShader_2%                                                                                      ""\n"
             "                                                                                                                   ""\n"
 #if 0
@@ -1399,11 +1413,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "        finalColor = mix(finalColor, mipmapDebugColor, 0.5);                                                       ""\n"
             "    }                                                                                                              ""\n"
 #endif
-            "                                                                                                                   ""\n"));
-        const auto& gridsInFragmentShader_4 = QStringLiteral(
-            "    mixColors(finalColor, secondaryColor * param_fs_lastBatch);                                                    ""\n"
-            "    mixColors(finalColor, primaryColor * param_fs_lastBatch);                                                      ""\n");
-        fragmentShader.append(QStringLiteral(
+            "                                                                                                                   ""\n"
             "    if (param_fs_lastBatch > 0.0)                                                                                  ""\n"
             "    {                                                                                                              ""\n"
             "        bool withShadows = param_fs_showShadows > 0.0 && param_fs_shadowmapParameters.y < 1.0;                     ""\n"
@@ -1435,7 +1445,11 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             "            vec4 shadowColor = a < 0.0 ? vec4(1.0, 1.0, 1.0, -a) : vec4(0.0, 0.0, 0.0, a);                         ""\n"
             "            mixColors(finalColor, shadowColor);                                                                    ""\n"
             "        }                                                                                                          ""\n"
-            "    }                                                                                                              ""\n"
+            "    }                                                                                                              ""\n"));
+        const auto& gridsInFragmentShader_4 = QStringLiteral(
+            "    mixColors(finalColor, secondaryColor * param_fs_lastBatch);                                                    ""\n"
+            "    mixColors(finalColor, primaryColor * param_fs_lastBatch);                                                      ""\n");
+        fragmentShader.append(QStringLiteral(
             "%GridsInFragmentShader_4%                                                                                          ""\n"
             "    mixColors(finalColor, circle * param_fs_lastBatch);                                                            ""\n"
             "    mixColors(finalColor, sector * param_fs_lastBatch);                                                            ""\n"
@@ -1861,6 +1875,10 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
         outRasterLayerTileProgram.fs.param.myDirection,
         "param_fs_myDirection",
         GlslVariableType::Uniform);
+    ok = ok && lookup->lookupLocation(
+        outRasterLayerTileProgram.fs.param.windParticleGrid,
+        "param_fs_windParticleGrid",
+        GlslVariableType::Uniform);
     if ((programFeatures & RenderingFeatures::Hillshade) > 0)
     {
         ok = ok && lookup->lookupLocation(
@@ -1980,14 +1998,15 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
     const bool withElevation,
     const bool blendingEnabled,
     const ShadowMode shadowMode,
-    const ZoomLevel zoomLevel)
+    const ZoomLevel zoomLevel,
+    const int64_t frameTimeMs)
 {
     const auto gpuAPI = getGPUAPI();
 
     GL_CHECK_PRESENT(glUniformMatrix4fv);
     GL_CHECK_PRESENT(glUniform1f);
     GL_CHECK_PRESENT(glUniform2f);
-    GL_CHECK_PRESENT(glUniform2i);
+    GL_CHECK_PRESENT(glUniform3i);
     GL_CHECK_PRESENT(glUniform2fv);
     GL_CHECK_PRESENT(glUniform3f);
     GL_CHECK_PRESENT(glUniform4i);
@@ -2025,6 +2044,16 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
 
     // Set tile coordinates
     const auto tileIdN = Utilities::normalizeTileId(batch->tileId, zoomLevel);
+
+    // Fit whole particle cells in each tile so both sides of an edge use the same grid.
+    const auto cellsPerTile = std::max(1, qRound(internalState.referenceTileSizeOnScreenInPixels / _particleSize));
+    const auto packedTile = (tileIdN.x & 255) | ((tileIdN.y & 255) << 8);
+    const auto tileMask = static_cast<int>(std::min((1u << zoomLevel) - 1u, 255u));
+    glUniform3i(program.fs.param.windParticleGrid,
+        packedTile,
+        tileMask,
+        cellsPerTile);
+    GL_CHECK_RESULT;
 
     const auto zoomShift = MaxZoomLevel - zoomLevel;
     const PointI tile31(tileIdN.x << zoomShift, tileIdN.y << zoomShift);
@@ -2296,6 +2325,9 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
     bool shouldElevate = withElevation && currentState.elevationDataProvider
         && elevatedTiles.value(zoomLevel).contains(tileIdN);
 
+    const auto zoomDelta = std::max(0, currentState.zoomLevel - _particleConstantSpeedMinZoom);
+    const auto windParticleSpeedFactor = _particleSpeedFactor / (1u << zoomDelta);
+
     // Perform rendering of exact-scale, overscale and underscale cases. All cases support batching
     const auto indicesPerSubtile = _rasterTileIndicesCount / subtilesPerTile;
     for (auto subtileIndex = 0; subtileIndex < subtilesPerTile; subtileIndex++)
@@ -2385,7 +2417,6 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
             float transitionTime = static_cast<float>(step / 1000.0); // Transition time in seconds
             float transitionStage = -1.0; // If no transition is needed
             float animationStage = -1.0f; // If no animation is needed
-            float tileSizeInParticles = internalState.referenceTileSizeOnScreenInPixels / _particleSize;
             if (dateTimeStep > 0)
             {
                 if (currentState.dateTime <= dateTimePrevious)
@@ -2399,11 +2430,8 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
                 }
                 if (withWindAnimation)
                 {
-                    const auto zoomDelta = 
-                        static_cast<int>(currentState.zoomLevel) - static_cast<int>(_particleConstantSpeedMinZoom);
-                    const auto zoomSpeedFactor = 360.0 / (zoomDelta > 0 ? static_cast<double>(1u << zoomDelta) : 1.0);
-                    const auto realTimeStage = static_cast<double>(QDateTime::currentMSecsSinceEpoch() % dateTimeStep)
-                        / step * static_cast<double>(_particleSpeedFactor) * zoomSpeedFactor;
+                    const auto realTimeStage = static_cast<double>(frameTimeMs % dateTimeStep)
+                        / (step * 10.0) * _particleCycleTime;
                     animationStage = static_cast<float>((realTimeStage - qFloor(realTimeStage)) * 10.0);
                     if (animationStage >= 10.0f)
                         animationStage = 9.999999f;
@@ -2415,7 +2443,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::renderRasterLayersBatch(
                 transitionStage,
                 transitionTime,
                 animationStage,
-                tileSizeInParticles);
+                windParticleSpeedFactor);
             GL_CHECK_RESULT;
 
             auto texelSize = gpuAPI->getGpuResourceTexelSize(batchedResourceInGPU->resourceInGPU);
