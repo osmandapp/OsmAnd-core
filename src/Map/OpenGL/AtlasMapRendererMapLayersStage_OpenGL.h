@@ -113,6 +113,7 @@ namespace OsmAnd
         static const float _particleSize;
         static const float _particleSpeedFactor;
         static const ZoomLevel _particleConstantSpeedMinZoom;
+        static const double _particleCycleTime;
 
         // My location parameters:
         glm::vec3 myLocation;
@@ -226,6 +227,7 @@ namespace OsmAnd
                     GLlocation myLocationColor;
                     GLlocation myLocation;
                     GLlocation myDirection;
+                    GLlocation windParticleGrid;
                     GLlocation elevation_scale;
                     GLlocation hillshade;
                     GLlocation gridParameters;
@@ -266,7 +268,8 @@ namespace OsmAnd
             const bool withElevation,
             const bool blendingEnabled,
             const ShadowMode shadowMode,
-            const ZoomLevel zoomLevel);
+            const ZoomLevel zoomLevel,
+            const int64_t frameTimeMs);
         void configureElevationData(
             const std::shared_ptr<const OsmAnd::GPUAPI::ResourceInGPU>& elevationDataResource,
             const RasterLayerTileProgram& program,
