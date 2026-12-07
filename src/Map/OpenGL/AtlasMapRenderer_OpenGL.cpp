@@ -2570,7 +2570,13 @@ void OsmAnd::AtlasMapRenderer_OpenGL::getElevationDataLimits(const MapRendererSt
 bool OsmAnd::AtlasMapRenderer_OpenGL::getHeightLimits(const MapRendererState& state, const TileId& tileId,
     const double metersPerUnit, const ZoomLevel zoomLevel, float& minHeight, float& maxHeight) const
 {
-    if (!state.elevationDataProvider)
+    // With a flattened mesh (displacementScaleFactor 0 — the topo print) the
+    // drawn terrain is flat: the tile-visibility test must use the flat
+    // geometry too, or the needed-tiles set is computed for elevated terrain
+    // that is not rendered (fewer tiles than the flat frustum covers — blank
+    // bands at the far edge) and morphs on every elevation-tile load (each
+    // change sweeps the in-flight requests of the previous zone).
+    if (!state.elevationDataProvider || state.elevationConfiguration.displacementScaleFactor == 0.0f)
         return false;
 
     const auto minZoom = state.elevationDataProvider->getMinZoom();

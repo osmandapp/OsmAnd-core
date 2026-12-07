@@ -40,6 +40,21 @@
 #   define OSMAND_VERIFY_PUBLISHED_MAP_SYMBOLS_INTEGRITY 0
 #endif // !defined(OSMAND_VERIFY_PUBLISHED_MAP_SYMBOLS_INTEGRITY)
 
+namespace
+{
+    // With a flattened terrain mesh (displacementScaleFactor 0 — the topo
+    // print) no elevation is drawn anywhere, yet the heightmap (needed for
+    // shading) stays bound. Every height-based camera computation must then
+    // see a zero-height world: compensating the camera for heights that
+    // render as flat ground displaces the view away from the requested
+    // target (observed as a two-state camera flip with ~3 km drift).
+    bool isElevationNotDrawn(const OsmAnd::MapRendererState& state)
+    {
+        return state.elevationConfiguration.displacementScaleFactor == 0.0f;
+    }
+}
+
+
 OsmAnd::MapRenderer::MapRenderer(
     GPUAPI* const gpuAPI_,
     const std::unique_ptr<const MapRendererConfiguration>& baseConfiguration_,
@@ -56,6 +71,7 @@ OsmAnd::MapRenderer::MapRenderer(
     , _symbolsLoading(false)
 	, _targetIsElevated(false)
 	, _ignoreTargetElevation(false)
+	, _idleCallbackInFrame(0)
     , _gpuWorkerThreadId(nullptr)
     , _gpuWorkerThreadIsAlive(false)
     , _gpuWorkerIsSuspended(0)
@@ -81,6 +97,10 @@ OsmAnd::MapRenderer::MapRenderer(
 
 OsmAnd::MapRenderer::~MapRenderer()
 {
+    // Drop the idle-transition callback first: it binds a raw pointer to
+    // the registrant's director, which may already be gone (e.g. a view
+    // destroyed mid-print). A dangling call here would be use-after-free.
+    clearIdleStateChangedCallback();
     if (_isRenderingInitialized)
     {
         LogPrintf(LogSeverityLevel::Error, "MapRenderer is destroyed before releaseRendering() was called");
@@ -630,8 +650,14 @@ bool OsmAnd::MapRenderer::prePrepareFrame()
     {
         QMutexLocker scopedLocker(&_requestedStateMutex);
 
+        // The re-anchoring is perspective parallax compensation: with a
+        // flattened mesh (displacementScaleFactor 0 — the topo print) the
+        // rendered terrain has no displacement, so compensating the camera
+        // for heights that are not drawn only moves the target away from
+        // what the scene shows.
         bool adjustTarget =
         _requestedState.fixedPixel.x >= 0 && _requestedState.fixedPixel.y >= 0
+            && _requestedState.elevationConfiguration.displacementScaleFactor != 0.0f
             && (!_targetIsElevated || _requestedState.fixedHeight == 0.0f)
             && _requestedState.elevationDataProvider && _requestedState.fixedLocation31 == _requestedState.target31
             && isLocationHeightAvailable(_requestedState, _requestedState.target31);
@@ -652,9 +678,15 @@ bool OsmAnd::MapRenderer::prePrepareFrame()
         // Update internal state, that is derived from requested state and configuration
         isNew = updateInternalState(*getInternalStateRef(), _requestedState, *currentConfiguration);
 
-        // Elevate and zoom out if camera is too close to the ground
+        // Elevate and zoom out if camera is too close to the ground.
+        // Same flattened-mesh exemption as the re-anchoring above: with
+        // displacementScaleFactor 0 there is no drawn elevation to make
+        // room for, and the zoom-out only traded against the print's
+        // target writes into a two-state oscillation.
         PointF zoomAndTilt;
-        if (isNew && !_ignoreTargetElevation && getExtraZoomAndTiltForRelief(_requestedState, zoomAndTilt))
+        if (isNew && !_ignoreTargetElevation
+            && _requestedState.elevationConfiguration.displacementScaleFactor != 0.0f
+            && getExtraZoomAndTiltForRelief(_requestedState, zoomAndTilt))
         {
             _requestedState.isChanged = true;
             const auto zoom = zoomAndTilt.x +
@@ -779,6 +811,11 @@ bool OsmAnd::MapRenderer::renderFrame(IMapRenderer_Metrics::Metric_renderFrame* 
     if (!ok && _isRenderingInitialized)
         invalidateFrame();
 
+    // Frame boundary: the work queues and the resources manager reflect the
+    // just-rendered state — the right place to detect idle transitions for
+    // the offscreen-completion callback (fires only on true/false flips).
+    notifyIdleStateTransitionIfNeeded();
+
     return ok;
 }
 
@@ -809,6 +846,10 @@ bool OsmAnd::MapRenderer::releaseRendering(bool gpuContextLost)
 {
     if (!gpuContextLost)
         assert(_renderThreadId == QThread::currentThreadId());
+
+    // The rendering lifecycle is over: a callback registered by a previous
+    // consumer must not observe (or fire into) a reused renderer.
+    clearIdleStateChangedCallback();
 
     QMutexLocker scopedLocker(&_initializationLock);
 
@@ -987,6 +1028,73 @@ bool OsmAnd::MapRenderer::isIdle() const
 QString OsmAnd::MapRenderer::getGpuMemoryStats() const
 {
     return gpuAPI->getMemoryStats();
+}
+
+OsmAnd::IMapRenderer::ProgressSnapshot OsmAnd::MapRenderer::getProgressSnapshot() const
+{
+    ProgressSnapshot snapshot;
+
+    const auto resourceCounts = _resources->countResourcesByState();
+    snapshot.totalResources = resourceCounts.total;
+    snapshot.uploadedResources = resourceCounts.uploaded;
+    snapshot.unavailableResources = resourceCounts.unavailable;
+    snapshot.pendingResources = resourceCounts.pending;
+    snapshot.pendingRequestTasks = _resources->_resourcesRequestTasksCounter.loadAcquire();
+    snapshot.dispatcherQueueSize = _renderThreadDispatcher.queueSize();
+    snapshot.frameId = _frameInvalidatesCounter.loadAcquire();
+    snapshot.idle = isIdle();
+
+    return snapshot;
+}
+
+void OsmAnd::MapRenderer::setIdleStateChangedCallback(const IdleStateChangedCallback& callback)
+{
+    // Compute the baseline before taking any lock: isIdle() walks the whole
+    // resources manager under its read lock, and holding the state mutex
+    // during that would stall every state setter for the duration.
+    const bool idleNow = isIdle();
+    QMutexLocker scopedLocker(&_idleCallbackMutex);
+    _idleStateChangedCallback = callback;
+    // Re-baseline: the next transition is reported relative to the state
+    // observed at registration, so a listener that registers while the
+    // renderer is already idle does not immediately fire a stale "finished".
+    _lastIdleState.storeRelease(idleNow ? 1 : 0);
+}
+
+void OsmAnd::MapRenderer::clearIdleStateChangedCallback()
+{
+    QMutexLocker scopedLocker(&_idleCallbackMutex);
+    _idleStateChangedCallback = IdleStateChangedCallback();
+}
+
+void OsmAnd::MapRenderer::notifyIdleStateTransitionIfNeeded()
+{
+    // Copy the callable under the lock and invoke the copy outside: a
+    // concurrent registration/clear destroys the previous callable, and the
+    // render thread must never read or call a torn std::function.
+    _idleCallbackMutex.lock();
+    if (!_idleStateChangedCallback)
+    {
+        _idleCallbackMutex.unlock();
+        return;
+    }
+    const IdleStateChangedCallback callback = _idleStateChangedCallback;
+    _idleCallbackMutex.unlock();
+
+    // Only the render thread reports transitions: isIdle() reads the
+    // resources manager and the work queues, which is meaningful exactly at
+    // the frame boundary where this is called.
+    if (!_idleCallbackInFrame.testAndSetOrdered(0, 1))
+        return;
+
+    const bool idleNow = isIdle();
+    _idleCallbackInFrame.storeRelease(0);
+
+    const bool previous = _lastIdleState.fetchAndStoreOrdered(idleNow ? 1 : 0) != 0;
+    if (idleNow != previous)
+    {
+        callback(idleNow);
+    }
 }
 
 QString OsmAnd::MapRenderer::getNotIdleReason() const
@@ -2544,7 +2652,8 @@ bool OsmAnd::MapRenderer::setMapTarget(const PointI& screenPoint_, const PointI&
     }
 
     const auto location31 = Utilities::normalizeCoordinates(location31_, ZoomLevel31);
-    bool sameHeight = _requestedState.fixedHeight != 0.0f && _requestedState.fixedLocation31 == location31 &&
+    bool sameHeight = !isElevationNotDrawn(_requestedState)
+        && _requestedState.fixedHeight != 0.0f && _requestedState.fixedLocation31 == location31 &&
         _requestedState.fixedZoomLevel == _requestedState.zoomLevel;
     auto height = sameHeight ? _requestedState.fixedHeight : getTargetHeight(_requestedState, location31);
     auto target31 = _requestedState.target31;
@@ -2641,7 +2750,7 @@ bool OsmAnd::MapRenderer::setMapTarget(MapRendererState& state,
     auto visualZoom = state.surfaceVisualZoom;
     if (state.fixedPixel.x >= 0 && state.fixedPixel.y >= 0)
     {
-        auto height = state.fixedHeight;
+        auto height = isElevationNotDrawn(state) ? 0.0f : state.fixedHeight;
         zoomLevel = state.fixedZoomLevel;
         if (height == 0.0f)
         {
@@ -2688,7 +2797,9 @@ bool OsmAnd::MapRenderer::setIgnoreTargetElevation(bool ignore)
 
 float OsmAnd::MapRenderer::getTargetHeight(const MapRendererState& state, const PointI& location31) const
 {
-    return _ignoreTargetElevation ? 0.0f : getHeightOfLocation(state, location31);
+    if (_ignoreTargetElevation || isElevationNotDrawn(state))
+        return 0.0f;
+    return getHeightOfLocation(state, location31);
 }
 
 bool OsmAnd::MapRenderer::setMapTargetOnly(MapRendererState& state,
@@ -2698,10 +2809,13 @@ bool OsmAnd::MapRenderer::setMapTargetOnly(MapRendererState& state,
     if (state.fixedPixel.x < 0 || state.fixedPixel.y < 0)
         return false;
 
-    bool sameHeight = state.fixedHeight != 0.0f && state.fixedLocation31 == location31 &&
-        state.fixedZoomLevel == state.zoomLevel;
+    bool sameHeight = !isElevationNotDrawn(state) && state.fixedHeight != 0.0f &&
+        state.fixedLocation31 == location31 && state.fixedZoomLevel == state.zoomLevel;
     auto height = sameHeight ? state.fixedHeight : getTargetHeight(state, location31);
-    if (height == 0.0f && heightInMeters != 0.0f)
+    // Same flattened-mesh exemption as getTargetHeight: an explicit
+    // heightInMeters must not resurrect the elevation camera placement
+    // on a flattened mesh either.
+    if (height == 0.0f && heightInMeters != 0.0f && !isElevationNotDrawn(state))
         height = getWorldElevationOfLocation(state, heightInMeters, location31);
     if (height == 0.0f && state.fixedLocation31 == location31)
     {
@@ -2900,7 +3014,8 @@ bool OsmAnd::MapRenderer::resetMapTarget()
     QMutexLocker scopedLocker(&_requestedStateMutex);
 
     _requestedState.fixedLocation31 = location31;
-    _requestedState.fixedHeight = found ? getWorldElevationOfLocation(_requestedState, height, location31) : 0.0f;
+    _requestedState.fixedHeight = found && !isElevationNotDrawn(_requestedState)
+        ? getWorldElevationOfLocation(_requestedState, height, location31) : 0.0f;
     _requestedState.fixedZoomLevel = _requestedState.zoomLevel;
     _requestedState.surfaceZoomLevel = getSurfaceZoom(_requestedState, _requestedState.surfaceVisualZoom);
     _requestedState.surfaceZoomLevelToBe = _requestedState.surfaceZoomLevel;
@@ -2930,7 +3045,8 @@ bool OsmAnd::MapRenderer::resetMapTargetPixelCoordinates(const PointI& screenPoi
 
     _requestedState.fixedPixel = screenPoint_;
     _requestedState.fixedLocation31 = location31;
-    _requestedState.fixedHeight = found ? getWorldElevationOfLocation(_requestedState, height, location31) : 0.0f;
+    _requestedState.fixedHeight = found && !isElevationNotDrawn(_requestedState)
+        ? getWorldElevationOfLocation(_requestedState, height, location31) : 0.0f;
     _requestedState.fixedZoomLevel = _requestedState.zoomLevel;
     _requestedState.surfaceZoomLevel = getSurfaceZoom(_requestedState, _requestedState.surfaceVisualZoom);
     _requestedState.surfaceZoomLevelToBe = _requestedState.surfaceZoomLevel;
@@ -3177,9 +3293,10 @@ bool OsmAnd::MapRenderer::setSecondaryTarget(const PointI& screenPoint_, const P
     }
 
     const auto location31 = Utilities::normalizeCoordinates(location31_, ZoomLevel31);
-    bool sameHeight = _requestedState.aimHeight != 0.0f && _requestedState.aimLocation31 == location31 &&
-        _requestedState.aimZoomLevel == _requestedState.zoomLevel;
-    auto height = sameHeight ? _requestedState.aimHeight : getHeightOfLocation(_requestedState, location31);
+    bool sameHeight = !isElevationNotDrawn(_requestedState) && _requestedState.aimHeight != 0.0f &&
+        _requestedState.aimLocation31 == location31 && _requestedState.aimZoomLevel == _requestedState.zoomLevel;
+    auto height = sameHeight ? _requestedState.aimHeight
+        : (isElevationNotDrawn(_requestedState) ? 0.0f : getHeightOfLocation(_requestedState, location31));
 
     bool update = forcedUpdate
         || _requestedState.aimPixel != screenPoint_

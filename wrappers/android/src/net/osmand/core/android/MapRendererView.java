@@ -199,6 +199,35 @@ public abstract class MapRendererView extends FrameLayout {
      */
     private final RenderRequestCallback _renderRequestCallback = new RenderRequestCallback();
 
+    /**
+     * Idle-transition listener, called from the render thread at frame end
+     * whenever the idle state flips (false->true = the current batch of work
+     * finished). At most one listener: the print pipeline is the consumer.
+     */
+    public interface OnIdleStateChangedListener {
+        void onIdleStateChanged(boolean isIdle);
+    }
+
+    private volatile OnIdleStateChangedListener _idleStateChangedListener;
+    private final IMapRenderer.IIdleStateChangedCallback _idleStateChangedCallback =
+            new IMapRenderer.IIdleStateChangedCallback() {
+        @Override
+        public void method(boolean isIdle) {
+            // Render thread. Must not re-enter the renderer; the listener is
+            // expected to be cheap (set a flag / count down a latch).
+            OnIdleStateChangedListener listener = _idleStateChangedListener;
+            if (listener != null) {
+                try {
+                    listener.onIdleStateChanged(isIdle);
+                } catch (Throwable e) {
+                    // An exception thrown out of a director method terminates
+                    // the process — same guard as RenderRequestCallback.
+                    Log.e(TAG, "Idle-state listener threw", e);
+                }
+            }
+        }
+    };
+
     public MapRendererSetupOptions setupOptions = new MapRendererSetupOptions();
 
     enum EGLThreadOperation {
@@ -368,6 +397,16 @@ public abstract class MapRendererView extends FrameLayout {
 
             // Use present renderer
             _mapRenderer = oldRenderer;
+            // This view now owns a renderer that may carry a stale
+            // idle-transition registration from a previous owner (e.g. an
+            // offscreen print view that skipped its cleanup) — drop it: the
+            // bound director belongs to that view, and this view's listener
+            // state is independent.
+            try {
+                _mapRenderer.clearIdleStateChangedCallback();
+            } catch (Throwable e) {
+                Log.w(TAG, "Failed to clear a stale idle-state callback", e);
+            }
 
             // Reinitialize renderer
             isInitializing = false;
@@ -998,6 +1037,61 @@ public abstract class MapRendererView extends FrameLayout {
 
     public final int getFrameId() {
         return frameId;
+    }
+
+    /**
+     * Quantified render progress: counts of managed resources by lifecycle
+     * state plus the renderer work queues. Lets a caller show real progress
+     * ("37 tiles left") and verify a completed render instead of guessing
+     * from frame-id quietness.
+     */
+    /**
+     * @return the current progress snapshot, or {@code null} when this view
+     *         has no renderer of its own (handed over / released) — callers
+     *         must treat null as "no render in progress here".
+     */
+    public final IMapRenderer.ProgressSnapshot getProgressSnapshot() {
+        NativeCore.checkIfLoaded();
+
+        IMapRenderer renderer;
+        synchronized (this) {
+            if (isHandedOver || _mapRenderer == null) {
+                return null;
+            }
+            renderer = _mapRenderer;
+        }
+        return renderer.getProgressSnapshot();
+    }
+
+    /**
+     * Registers the single idle-transition listener. Called from the render
+     * thread at frame end whenever the idle state flips; registering
+     * re-baselines, so the listener only hears transitions that happen after
+     * registration. Pass {@code null} to unregister. Must be called before
+     * the render that should be observed (the callback fires at frame end).
+     */
+    public final void setOnIdleStateChangedListener(OnIdleStateChangedListener listener) {
+        NativeCore.checkIfLoaded();
+
+        _idleStateChangedListener = listener;
+        IMapRenderer renderer;
+        synchronized (this) {
+            if (isHandedOver || _mapRenderer == null) {
+                return;
+            }
+            renderer = _mapRenderer;
+        }
+        if (listener != null) {
+            renderer.setIdleStateChangedCallback(_idleStateChangedCallback.getBinding());
+            // Same pinning contract as the render request callback: an
+            // unpinned director is held natively through a weak global
+            // reference, and every callback would wait out the GC's
+            // reference processing; a dropped view would even dangle it.
+            _idleStateChangedCallback.swigReleaseOwnership();
+        } else {
+            renderer.clearIdleStateChangedCallback();
+            _idleStateChangedCallback.swigTakeOwnership();
+        }
     }
 
     public MapSymbolInformationList getSymbolsAt(PointI screenPoint) {
