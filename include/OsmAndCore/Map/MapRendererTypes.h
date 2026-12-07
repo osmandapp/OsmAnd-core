@@ -151,6 +151,23 @@ namespace OsmAnd
         }
 #endif // !defined(SWIG)
 
+        // Independent scale for the elevation DISPLACEMENT (terrain mesh and
+        // symbols); the shading gradients keep following zScaleFactor. A
+        // value of 0 flattens the rendered terrain onto the exact datum
+        // plane while the slope-based shading keeps its full strength (the
+        // topo print uses this: zScaleFactor 1 + displacement 0). Defaults
+        // to 1 — existing consumers never set it and keep the original
+        // behaviour where displacement equals zScaleFactor exactly.
+        float displacementScaleFactor;
+#if !defined(SWIG)
+        inline ElevationConfiguration& setDisplacementScaleFactor(const float newDisplacementScaleFactor)
+        {
+            displacementScaleFactor = newDisplacementScaleFactor;
+
+            return *this;
+        }
+#endif // !defined(SWIG)
+
         bool isValid() const;
 
         inline bool operator==(const ElevationConfiguration& r) const
@@ -161,7 +178,8 @@ namespace OsmAnd
                 qFuzzyCompare(visualizationAlpha, r.visualizationAlpha) &&
                 qFuzzyCompare(visualizationZ, r.visualizationZ) &&
                 visualizationColorMap == r.visualizationColorMap &&
-                qFuzzyCompare(zScaleFactor, r.zScaleFactor);
+                qFuzzyCompare(zScaleFactor, r.zScaleFactor) &&
+                qFuzzyCompare(displacementScaleFactor, r.displacementScaleFactor);
         }
 
         inline bool operator!=(const ElevationConfiguration& r) const
@@ -172,7 +190,8 @@ namespace OsmAnd
                 !qFuzzyCompare(visualizationAlpha, r.visualizationAlpha) ||
                 !qFuzzyCompare(visualizationZ, r.visualizationZ) ||
                 visualizationColorMap != r.visualizationColorMap ||
-                !qFuzzyCompare(zScaleFactor, r.zScaleFactor);
+                !qFuzzyCompare(zScaleFactor, r.zScaleFactor) ||
+                !qFuzzyCompare(displacementScaleFactor, r.displacementScaleFactor);
         }
     };
 

@@ -22,6 +22,7 @@ OsmAnd::ElevationConfiguration::ElevationConfiguration()
     , visualizationAlpha(0.4f)
     , visualizationZ(1.0f)
     , zScaleFactor(1.0f)
+    , displacementScaleFactor(1.0f)
 {
     setVisualizationColorMapPreset();
 }
@@ -290,6 +291,7 @@ OsmAnd::GridConfiguration& OsmAnd::GridConfiguration::setProjectionConstants(
                 scaleFactor.x, parameters->constants1, parameters->constants2);
             break;
         default:
+            break;
     }
     return *this;
 }

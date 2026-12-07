@@ -3565,6 +3565,43 @@ bool OsmAnd::MapRendererResourcesManager::eachResourceIsUploadedOrUnavailable() 
     return !atLeastOneNotUploadedOrUnavailable;
 }
 
+OsmAnd::MapRendererResourcesManager::ResourcesStateCounts OsmAnd::MapRendererResourcesManager::countResourcesByState() const
+{
+    QConditionalReadLocker scopedLocker(&_resourcesStoragesLock, !renderer->isInRenderThread());
+
+    ResourcesStateCounts counts;
+    for (const auto& resourcesCollections : constOf(_storageByType))
+    {
+        for (const auto& resourcesCollection : constOf(resourcesCollections))
+        {
+            if (!resourcesCollection)
+                continue;
+
+            resourcesCollection->obtainResources(nullptr,
+                [&counts]
+                (const std::shared_ptr<MapRendererBaseResource>& entry, bool& cancel) -> bool
+                {
+                    counts.total++;
+                    switch (entry->getState())
+                    {
+                        case MapRendererResourceState::Uploaded:
+                            counts.uploaded++;
+                            break;
+                        case MapRendererResourceState::Unavailable:
+                            counts.unavailable++;
+                            break;
+                        default:
+                            counts.pending++;
+                            break;
+                    }
+                    return false;
+                });
+        }
+    }
+
+    return counts;
+}
+
 bool OsmAnd::MapRendererResourcesManager::allResourcesAreUploaded() const
 {
     QConditionalReadLocker scopedLocker(&_resourcesStoragesLock, !renderer->isInRenderThread());

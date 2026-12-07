@@ -326,6 +326,17 @@ namespace OsmAnd
             const std::shared_ptr<IMapDataProvider>& ofProvider) const;
         bool eachResourceIsUploadedOrUnavailable() const;
         bool allResourcesAreUploaded() const;
+
+        // Counts of resources by lifecycle state, in one traversal — the
+        // data behind IMapRenderer::getProgressSnapshot().
+        struct ResourcesStateCounts
+        {
+            int total = 0;
+            int uploaded = 0;
+            int unavailable = 0;
+            int pending = 0;
+        };
+        ResourcesStateCounts countResourcesByState() const;
         void dumpResourcesInfo() const;
         float getBasicThreadsCPULoad();
         QVector<std::shared_ptr<const Metric>> getAllRasterMapLayerResourceMetrics() const;

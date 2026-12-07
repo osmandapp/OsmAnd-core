@@ -2,6 +2,7 @@
 #define _OSMAND_CORE_I_MAP_RENDERER_H_
 
 #include <OsmAndCore/stdlib_common.h>
+#include <functional>
 
 #include <OsmAndCore/QtExtensions.h>
 #include <QList>
@@ -72,6 +73,32 @@ namespace OsmAnd
         virtual bool isIdle() const = 0;
         virtual QString getNotIdleReason() const = 0;
         virtual QString getGpuMemoryStats() const = 0;
+
+        // Quantified render progress for offscreen consumers (topo print):
+        // counts of managed resources by lifecycle state plus the renderer
+        // work queues, so a caller can display real progress ("37 tiles
+        // left") and verify a completed render instead of guessing from
+        // frame-id quietness.
+        struct OSMAND_CORE_API ProgressSnapshot
+        {
+            int totalResources = 0;
+            int uploadedResources = 0;
+            int unavailableResources = 0;   // counts as done
+            int pendingResources = 0;       // requesting/processing/uploading
+            int pendingRequestTasks = 0;    // queued resource request tasks
+            int dispatcherQueueSize = 0;    // render thread work queue
+            long long frameId = 0;
+            bool idle = false;
+        };
+        virtual ProgressSnapshot getProgressSnapshot() const = 0;
+
+        // Called from the render thread at frame end whenever the idle state
+        // changes (false->true = batch of work finished). Registered callback
+        // only; zero overhead otherwise. The callback must be cheap and must
+        // not call back into the renderer.
+        OSMAND_CALLABLE(IdleStateChangedCallback, void, bool isIdle);
+        virtual void setIdleStateChangedCallback(const IdleStateChangedCallback& callback) = 0;
+        virtual void clearIdleStateChangedCallback() = 0;
 
         virtual bool suspendGpuWorker() = 0;
         virtual bool resumeGpuWorker() = 0;

@@ -2,6 +2,7 @@
 #define _OSMAND_CORE_MAP_RENDERER_H_
 
 #include "stdlib_common.h"
+#include <functional>
 #include <map>
 
 #include "QtExtensions.h"
@@ -9,6 +10,7 @@
 #include <QAtomicInt>
 #include <QHash>
 #include <QMap>
+#include <QMutex>
 #include <QReadWriteLock>
 #include <QSemaphore>
 #include <QSet>
@@ -376,6 +378,24 @@ namespace OsmAnd
         virtual bool isIdle() const Q_DECL_OVERRIDE;
         virtual QString getNotIdleReason() const Q_DECL_OVERRIDE;
         virtual QString getGpuMemoryStats() const Q_DECL_OVERRIDE;
+
+        ProgressSnapshot getProgressSnapshot() const Q_DECL_OVERRIDE;
+        void setIdleStateChangedCallback(const IdleStateChangedCallback& callback) Q_DECL_OVERRIDE;
+        void clearIdleStateChangedCallback() Q_DECL_OVERRIDE;
+
+        // Idle-transition detection for setIdleStateChangedCallback: compared
+        // at the end of each rendered frame; the callback fires only on
+        // true/false flips (single-point debounce). The callable is owned by
+        // the registrant; clearing the callback before teardown is expected.
+        // _idleCallbackMutex guards the callable itself: the render thread
+        // copies it under the lock and invokes the copy outside, so a
+        // concurrent registration/clear can never tear or destroy a callable
+        // being invoked.
+        QMutex _idleCallbackMutex;
+        IdleStateChangedCallback _idleStateChangedCallback;
+        QAtomicInt _lastIdleState = 1; // true: a fresh renderer starts idle
+        QAtomicInt _idleCallbackInFrame;
+        void notifyIdleStateTransitionIfNeeded();
 
         virtual bool suspendGpuWorker() Q_DECL_OVERRIDE;
         virtual bool resumeGpuWorker() Q_DECL_OVERRIDE;

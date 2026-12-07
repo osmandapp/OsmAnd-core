@@ -3217,7 +3217,16 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::renderOnSurfaceVectorSymbol(
                 static_cast<float>(upperMetersPerUnit),
                 static_cast<float>(lowerMetersPerUnit),
                 useElevationData ? currentState.elevationConfiguration.zScaleFactor : 0.0f,
-                useElevationData ? currentState.elevationConfiguration.dataScaleFactor : 0.0f);
+                // Fold the mesh displacement into the drape factor: the
+                // on-surface lines must follow the surface as it is RENDERED.
+                // With a flattened mesh (displacementScaleFactor 0 — the topo
+                // print) the heightmap stays bound for shading, and an
+                // unmodified drape would lift the lines to the full terrain
+                // elevation while the mesh itself is flat (observed as the
+                // printed GPX track radially smeared away from the frame
+                // centre by the perspective camera).
+                useElevationData ? currentState.elevationConfiguration.dataScaleFactor
+                    * currentState.elevationConfiguration.displacementScaleFactor : 0.0f);
             GL_CHECK_RESULT;
 
             glUniform4f(_onSurfaceVectorProgram.vs.param.positionAndOffsetInTile,
