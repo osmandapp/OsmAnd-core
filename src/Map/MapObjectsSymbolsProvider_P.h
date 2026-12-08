@@ -102,6 +102,21 @@ namespace OsmAnd
             const float symbolSpacingN,
             QList<ComputedPinPoint>& outComputedPinPoints) const;
 
+        float computePathTurnInWindow(
+            const QVector<PointI>& path31,
+            const QVector<float>& pathSegmentsLengthInPixels,
+            const float windowStartInPixels,
+            const float windowEndInPixels) const;
+
+        bool findStraightBlockCenter(
+            const QVector<PointI>& path31,
+            const QVector<float>& pathSegmentsLengthInPixels,
+            const float pathLengthInPixels,
+            const float blockLengthInPixels,
+            const float minBlockCenterInPixels,
+            const float maxBlockCenterInPixels,
+            float& outBlockCenterInPixels) const;
+
         static bool hasOnPathSymbol(const std::shared_ptr<const MapPrimitiviser::SymbolsGroup>& symbolsGroup)
         {
             return std::any_of(symbolsGroup->symbols,
