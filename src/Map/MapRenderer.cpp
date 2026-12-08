@@ -28,6 +28,7 @@
 
 #include <SqliteHeightmapTileProvider.h>
 #include <VectorLinesCollection.h>
+#include <VectorLineArrowsProvider.h>
 #include <AtlasMapRenderer_Metrics.h>
 
 //#define OSMAND_LOG_MAP_SYMBOLS_REGISTRATION_LIFECYCLE 1
@@ -81,6 +82,7 @@ OsmAnd::MapRenderer::MapRenderer(
 
 OsmAnd::MapRenderer::~MapRenderer()
 {
+    detachFromArrowProviders();
     if (_isRenderingInitialized)
     {
         LogPrintf(LogSeverityLevel::Error, "MapRenderer is destroyed before releaseRendering() was called");
@@ -125,14 +127,8 @@ OsmAnd::MapRendererSetupOptions OsmAnd::MapRenderer::getSetupOptions() const
 
 bool OsmAnd::MapRenderer::setup(const MapRendererSetupOptions& setupOptions)
 {
-    if (_isRenderingInitialized)
-    {
-        QWriteLocker scopedLocker(&_setupOptionsLock);
-
-        _setupOptions = setupOptions;
-    }
-    else
-        _setupOptions = setupOptions;
+    QWriteLocker scopedLocker(&_setupOptionsLock);
+    _setupOptions = setupOptions;
 
     return true;
 }
@@ -1975,6 +1971,15 @@ bool OsmAnd::MapRenderer::addSymbolsProvider(
     if (auto mapMarkersCollection = std::dynamic_pointer_cast<MapMarkersCollection>(provider))
         mapMarkersCollection->subsection = subsectionIndex;
 
+    if (const auto arrows = std::dynamic_pointer_cast<VectorLineArrowsProvider>(provider))
+    {
+        arrows->arrowsChanged().attach(reinterpret_cast<IObservable::Tag>(this), [weakRenderer = weak_from_this()]()
+        {
+            if (const auto renderer = weakRenderer.lock())
+                renderer->invalidateFrame();
+        });
+    }
+
     notifyRequestedStateWasUpdated(MapRendererStateChange::Symbols_Providers);
 
     return true;
@@ -2110,6 +2115,9 @@ bool OsmAnd::MapRenderer::removeSymbolsProvider(
     }
     _requestedState.keyedSymbolsSubsections.remove(provider);
 
+    if (const auto arrows = std::dynamic_pointer_cast<VectorLineArrowsProvider>(provider))
+        arrows->arrowsChanged().detach(reinterpret_cast<IObservable::Tag>(this));
+
     if (!update)
         return false;
 
@@ -2124,6 +2132,16 @@ bool OsmAnd::MapRenderer::removeSymbolsProvider(
     notifyRequestedStateWasUpdated(MapRendererStateChange::Symbols_Providers);
 
     return true;
+}
+
+void OsmAnd::MapRenderer::detachFromArrowProviders()
+{
+    const auto& providers = _requestedState.keyedSymbolsSubsections;
+    for (auto it = providers.keyBegin(); it != providers.keyEnd(); ++it)
+    {
+        if (const auto arrows = std::dynamic_pointer_cast<VectorLineArrowsProvider>(*it))
+            arrows->arrowsChanged().detach(reinterpret_cast<IObservable::Tag>(this));
+    }
 }
 
 bool OsmAnd::MapRenderer::removeAllSymbolsProviders(bool forcedUpdate /*= false*/)
@@ -2153,6 +2171,7 @@ bool OsmAnd::MapRenderer::removeAllSymbolsProviders(bool forcedUpdate /*= false*
 
     _requestedState.tiledSymbolsProviders.clear();
     _requestedState.tiledSymbolsSubsections.clear();
+    detachFromArrowProviders();
     _requestedState.keyedSymbolsProviders.clear();
     _requestedState.keyedSymbolsSubsections.clear();
 
