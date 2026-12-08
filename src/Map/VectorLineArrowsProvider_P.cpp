@@ -4,6 +4,14 @@
 #include "MapDataProviderHelpers.h"
 #include "MapMarker.h"
 
+namespace
+{
+    bool sameArrowValue(float a, float b)
+    {
+        return a == b || (qIsNaN(a) && qIsNaN(b));
+    }
+}
+
 OsmAnd::VectorLineArrowsProvider_P::VectorLineArrowsProvider_P(
     VectorLineArrowsProvider* const owner_,
     const std::shared_ptr<VectorLinesCollection>& collection)
@@ -36,23 +44,34 @@ void OsmAnd::VectorLineArrowsProvider_P::init()
     rebuildArrows();
 }
 
-void OsmAnd::VectorLineArrowsProvider_P::removeLineMarkers(int lineId) const
+void OsmAnd::VectorLineArrowsProvider_P::removeLineMarkers(int lineId)
 {
     QWriteLocker scopedLocker(&_markersLock);
-
+    if (_markersCollection->getMarkersCountByGroupId(lineId) == 0)
+        return;
     _markersCollection->removeMarkersByGroupId(lineId);
+    publishProvidedDataKeys();
+    scopedLocker.unlock();
+    arrowsChanged.notify();
 }
 
-void OsmAnd::VectorLineArrowsProvider_P::removeAllMarkers() const
+void OsmAnd::VectorLineArrowsProvider_P::removeAllMarkers()
 {
     QWriteLocker scopedLocker(&_markersLock);
-
+    if (_providedDataKeys.isEmpty())
+        return;
     _markersCollection->removeAllMarkers();
+    publishProvidedDataKeys();
+    scopedLocker.unlock();
+    arrowsChanged.notify();
 }
 
 void OsmAnd::VectorLineArrowsProvider_P::rebuildArrows()
 {
     QWriteLocker scopedLocker(&_markersLock);
+    bool keysChanged = false;
+    bool propertiesChanged = false;
+    const auto markerKey = reinterpret_cast<MapMarker::OnSurfaceIconKey>(1);
 
     for (const auto& line : _linesCollection->getLines())
     {
@@ -60,9 +79,14 @@ void OsmAnd::VectorLineArrowsProvider_P::rebuildArrows()
             continue;
 
         int lineId = line->lineId;
+        const int previousCount = _markersCollection->getMarkersCountByGroupId(lineId);
         if (line->isHidden())
         {
-            _markersCollection->removeMarkersByGroupId(lineId);
+            if (previousCount > 0)
+            {
+                _markersCollection->removeMarkersByGroupId(lineId);
+                keysChanged = true;
+            }
             continue;
         }
 
@@ -80,26 +104,32 @@ void OsmAnd::VectorLineArrowsProvider_P::rebuildArrows()
         for (const auto& symbolInfo : symbolsData)
         {
             const auto start = line->getStartingDistance() + line->getArrowStartingGap();
+            const bool hidden = symbolInfo.distance < start;
+            const float direction = line->pathIconOnSurface
+                ? OsmAnd::Utilities::normalizedAngleDegrees(symbolInfo.direction) : 0.0f;
             int markerId = i++;
             const auto& marker = _markersCollection->getMarkerById(markerId, lineId);
             if (marker)
             {
-                marker->setIsHidden(symbolInfo.distance < start);
+                if (marker->isHidden() == hidden && marker->getPosition() == symbolInfo.position31
+                    && sameArrowValue(marker->getHeight(), symbolInfo.elevation)
+                    && sameArrowValue(marker->getElevationScaleFactor(), symbolInfo.elevationScaleFactor)
+                    && marker->getAdjustElevationToVectorObject()
+                    && (!line->pathIconOnSurface || sameArrowValue(marker->getOnMapSurfaceIconDirection(markerKey), direction)))
+                    continue;
+
+                propertiesChanged = true;
+                marker->setIsHidden(hidden);
                 marker->setPosition(symbolInfo.position31);
                 marker->setHeight(symbolInfo.elevation);
                 marker->setElevationScaleFactor(symbolInfo.elevationScaleFactor);
                 marker->setAdjustElevationToVectorObject(true);
                 if (line->pathIconOnSurface)
-                {
-                    marker->setOnMapSurfaceIconDirection(
-                        reinterpret_cast<OsmAnd::MapMarker::OnSurfaceIconKey>(1),
-                        OsmAnd::Utilities::normalizedAngleDegrees(symbolInfo.direction));
-                }
+                    marker->setOnMapSurfaceIconDirection(markerKey, direction);
             }
             else
             {
                 OsmAnd::MapMarkerBuilder builder;
-                const auto markerKey = reinterpret_cast<OsmAnd::MapMarker::OnSurfaceIconKey>(1);
                 const auto pointImage = SingleSkImage(line->getPointImage());
                 if (line->pathIconOnSurface)
                     builder.addOnMapSurfaceIcon(markerKey, pointImage);
@@ -110,7 +140,7 @@ void OsmAnd::VectorLineArrowsProvider_P::rebuildArrows()
                 builder.setGroupId(lineId);
                 builder.setUpdateAfterCreated(true);
                 builder.setBaseOrder(baseOrder);
-                builder.setIsHidden(symbolInfo.distance < start);
+                builder.setIsHidden(hidden);
                 builder.setPosition(symbolInfo.position31);
                 builder.setHeight(symbolInfo.elevation);
                 builder.setElevationScaleFactor(symbolInfo.elevationScaleFactor);
@@ -118,22 +148,35 @@ void OsmAnd::VectorLineArrowsProvider_P::rebuildArrows()
                 const auto newMarker = builder.buildAndAddToCollection(_markersCollection);
                 newMarker->setAdjustElevationToVectorObject(true);
                 if (line->pathIconOnSurface)
-                    newMarker->setOnMapSurfaceIconDirection(markerKey, symbolInfo.direction);
+                    newMarker->setOnMapSurfaceIconDirection(markerKey, direction);
+                keysChanged = true;
             }
         }
-        const auto total = _markersCollection->getMarkersCountByGroupId(lineId);
-        for (int markerId = i; markerId < total; markerId++)
+        for (int markerId = i; markerId < previousCount; markerId++)
         {
             _markersCollection->removeMarkerById(markerId, lineId);
+            keysChanged = true;
         }
     }
+    if (keysChanged)
+        publishProvidedDataKeys();
+    scopedLocker.unlock();
+    if (keysChanged || propertiesChanged)
+        arrowsChanged.notify();
+}
+
+// Called with _markersLock held for writing, after the full batch of marker changes.
+void OsmAnd::VectorLineArrowsProvider_P::publishProvidedDataKeys()
+{
+    auto keys = _markersCollection->getProvidedDataKeys();
+    QMutexLocker scopedLocker(&_providedDataKeysMutex);
+    _providedDataKeys.swap(keys);
 }
 
 QList<OsmAnd::IMapKeyedSymbolsProvider::Key> OsmAnd::VectorLineArrowsProvider_P::getProvidedDataKeys() const
 {
-    QReadLocker scopedLocker(&_markersLock);
-
-    return _markersCollection->getProvidedDataKeys();
+    QMutexLocker scopedLocker(&_providedDataKeysMutex);
+    return _providedDataKeys;
 }
 
 bool OsmAnd::VectorLineArrowsProvider_P::obtainData(

@@ -367,17 +367,20 @@ bool OsmAnd::MapMarker_P::hasUnappliedPrimitiveChanges() const
 
 bool OsmAnd::MapMarker_P::applyChanges()
 {
+    QWriteLocker scopedLocker(&_lock);
+
+    if (_ownerIsLost)
+        return false;
+
+    if (!_hasUnappliedChanges && !_hasUnappliedPrimitiveChanges)
+        return false;
+
     {
-        QReadLocker scopedLocker1(&_lock);
-        
-        if (_ownerIsLost)
-            return false;
-
-        if (!_hasUnappliedChanges && !_hasUnappliedPrimitiveChanges)
-            return false;
-
-        QReadLocker scopedLocker2(&_symbolsGroupsRegistryLock);
-        for (const auto& symbolGroup_ : constOf(_symbolsGroupsRegistry))
+        QReadLocker registryLocker(&_symbolsGroupsRegistryLock);
+        const auto symbolGroups = _symbolsGroupsRegistry;
+        // Releasing the last reference to a group unregisters it from this registry.
+        registryLocker.unlock();
+        for (const auto& symbolGroup_ : symbolGroups)
         {
             const auto symbolGroup = symbolGroup_.lock();
             if (!symbolGroup)
@@ -429,8 +432,6 @@ bool OsmAnd::MapMarker_P::applyChanges()
             }
         }
     }
-
-    QWriteLocker scopedLocker3(&_lock);
 
     _hasUnappliedChanges = false;
     _hasUnappliedPrimitiveChanges = false;

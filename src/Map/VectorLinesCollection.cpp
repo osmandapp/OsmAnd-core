@@ -31,20 +31,21 @@ QList<std::shared_ptr<OsmAnd::VectorLine>> OsmAnd::VectorLinesCollection::getLin
 
 bool OsmAnd::VectorLinesCollection::removeLine(const std::shared_ptr<VectorLine>& line)
 {
+    // A frame requested by marker removal must see the updated set of lines.
+    const bool removed = _p->removeLine(line);
     auto arrowsProvider = _arrowsProvider.lock();
     if (arrowsProvider)
         arrowsProvider->removeLineMarkers(line->lineId);
 
-    return _p->removeLine(line);
+    return removed;
 }
 
 void OsmAnd::VectorLinesCollection::removeAllLines()
 {
+    _p->removeAllLines();
     auto arrowsProvider = _arrowsProvider.lock();
     if (arrowsProvider)
         arrowsProvider->removeAllMarkers();
-
-    _p->removeAllLines();
 }
 
 const std::shared_ptr<OsmAnd::VectorLineArrowsProvider> OsmAnd::VectorLinesCollection::getVectorLineArrowsProvider()
