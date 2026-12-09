@@ -351,8 +351,6 @@ int64_t OsmAnd::WeatherTileResourceProvider_P::obtainGeoTile(
             }
 
             IWebClient::DataRequest dataRequest;
-            if (queryController)
-                dataRequest.queryController = queryController;
             auto generatedTime =
                 webClient->downloadFile(geoTileUrl, filePathGz, obtainedTime, dataRequest);
             if (generatedTime > 0)
