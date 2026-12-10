@@ -236,13 +236,10 @@ void OsmAnd::AtlasMapRendererSymbolsStage::queryLastPreparedSymbolsAt(
     const PointI screenPoint,
     QList<IMapRenderer::MapSymbolInformation>& outMapSymbols) const
 {
+    // Keep the tree's reference to each renderable until the query's temporary references are released.
+    QReadLocker scopedLocker(&_lastPreparedIntersectionsLock);
     QList< std::shared_ptr<const RenderableSymbol> > selectedRenderables;
-
-    {
-        QReadLocker scopedLocker(&_lastPreparedIntersectionsLock);
-        _lastPreparedIntersections.select(screenPoint, selectedRenderables);
-    }
-
+    _lastPreparedIntersections.select(screenPoint, selectedRenderables);
     convertRenderableSymbolsToMapSymbolInformation(selectedRenderables, outMapSymbols);
 }
 
@@ -251,38 +248,26 @@ void OsmAnd::AtlasMapRendererSymbolsStage::queryLastPreparedSymbolsIn(
     QList<IMapRenderer::MapSymbolInformation>& outMapSymbols,
     const bool strict /*= false*/) const
 {
+    QReadLocker scopedLocker(&_lastPreparedIntersectionsLock);
     QList< std::shared_ptr<const RenderableSymbol> > selectedRenderables;
-
-    {
-        QReadLocker scopedLocker(&_lastPreparedIntersectionsLock);
-        _lastPreparedIntersections.query(screenArea, selectedRenderables, strict);
-    }
-
+    _lastPreparedIntersections.query(screenArea, selectedRenderables, strict);
     convertRenderableSymbolsToMapSymbolInformation(selectedRenderables, outMapSymbols);
 }
 
 void OsmAnd::AtlasMapRendererSymbolsStage::queryLastVisibleSymbolsAt(const PointI& screenPoint, QList<IMapRenderer::MapSymbolInformation>& outMapSymbols) const
 {
+    QReadLocker scopedLocker(&_lastVisibleSymbolsLock);
     QList< std::shared_ptr<const RenderableSymbol> > selectedRenderables;
-
-    {
-        QReadLocker scopedLocker(&_lastVisibleSymbolsLock);
-        _lastVisibleSymbols.select(screenPoint, selectedRenderables);
-    }
-
+    _lastVisibleSymbols.select(screenPoint, selectedRenderables);
     convertRenderableSymbolsToMapSymbolInformation(selectedRenderables, outMapSymbols);
 }
 
 void OsmAnd::AtlasMapRendererSymbolsStage::queryLastVisibleSymbolsIn(
     const AreaI& screenArea, QList<IMapRenderer::MapSymbolInformation>& outMapSymbols, const bool strict /*= false*/) const
 {
+    QReadLocker scopedLocker(&_lastVisibleSymbolsLock);
     QList< std::shared_ptr<const RenderableSymbol> > selectedRenderables;
-
-    {
-        QReadLocker scopedLocker(&_lastVisibleSymbolsLock);
-        _lastVisibleSymbols.query(screenArea, selectedRenderables, strict);
-    }
-
+    _lastVisibleSymbols.query(screenArea, selectedRenderables, strict);
     convertRenderableSymbolsToMapSymbolInformation(selectedRenderables, outMapSymbols);
 }
 
