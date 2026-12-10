@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <QSet>
 #include <QHash>
-#include <QPair>
 
 #include "OpenGL/GPUAPI_OpenGL.h"
 #include "AtlasMapRenderer_OpenGL.h"
@@ -19,6 +18,8 @@
 #include "Logging.h"
 
 #define BUILDINGS_FADE_ANIMATION_PERIOD 500
+#define BUILDINGS_APPEAR_ELEVATION_ANGLE 69.0f
+#define BUILDINGS_DISAPPEAR_ELEVATION_ANGLE 71.0f
 
 using namespace OsmAnd;
 
@@ -430,7 +431,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 d /= 1.0 + exp(-v2f_height * 0.05) * 0.2;
                 d *= 1.0 + pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
                 vec3 color = mix(v2f_pointColor.rgb * d, vec3(1.0), mix(h, 0.0, shadow));
-                float alpha = param_fs_alpha * min(param_fs_fadeHeight / v2f_height, 1.0);
+                float alpha = param_fs_alpha * min(param_fs_fadeHeight / max(v2f_height, 0.001), 1.0);
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), alpha);
             }
         )");
@@ -763,9 +764,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::spaceAlreadyOccupied(TileId tileI
 void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
     const std::shared_ptr<const IMapRendererResourcesCollection>& resourcesCollection,
     const int viewableDetalizationLevel,
-    bool& highDetalizationLevel,
-    const int64_t appearTime,
-    bool& shouldInvalidateFrame)
+    const int64_t appearTime)
 {
     const auto& internalState = getInternalState();
 
@@ -831,15 +830,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                         static_cast<ZoomLevel>(neededZoom));
                     if (meshInGPU)
                     {
-                        highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                        if (meshInGPU->creationTime > appearTime)
+                        if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                         {
                             bool exact = false;
                             if (spaceAlreadyOccupied(underscaledTileId, neededZoom, *oldTiles, *oldSpace, &exact)
                                 && !exact)
                                 meshInGPU->creationTime = appearTime;
-                            else
-                                shouldInvalidateFrame = true;
                         }
                         occupySpace(underscaledTileId, neededZoom, minZoomLevel, *actualTiles, *actualSpace);
                         resourcesInGPU.append(qMove(meshInGPU));
@@ -883,15 +879,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                 if (meshInGPU)
                 {
                     occupySpace(tileIdN, zoomLevel, minZoomLevel, presentTiles, occupiedSpace);
-                    highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                    if (meshInGPU->creationTime > appearTime)
+                    if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                     {
                         bool exact = false;
                         if (spaceAlreadyOccupied(
                             tileIdN, zoomLevel, *oldTiles, *oldSpace, &exact) && !exact)
                             meshInGPU->creationTime = appearTime;
-                        else
-                            shouldInvalidateFrame = true;
                     }
                     occupySpace(tileIdN, zoomLevel, minZoomLevel, *actualTiles, *actualSpace);
                     resourcesInGPU.append(qMove(meshInGPU));
@@ -928,15 +921,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                             {
                                 occupySpace(
                                     underscaledTileId, underscaledZoom, minZoomLevel, presentTiles, occupiedSpace);
-                                highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                                if (meshInGPU->creationTime > appearTime)
+                                if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                                 {
                                     bool exact = false;
                                     if (spaceAlreadyOccupied(
                                         underscaledTileId, underscaledZoom, *oldTiles, *oldSpace, &exact) && !exact)
                                         meshInGPU->creationTime = appearTime;
-                                    else
-                                        shouldInvalidateFrame = true;
                                 }
                                 occupySpace(
                                     underscaledTileId, underscaledZoom, minZoomLevel, *actualTiles, *actualSpace);
@@ -969,15 +959,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                         if (meshInGPU)
                         {
                             occupySpace(overscaledTileIdN, overscaleZoom, minZoomLevel, presentTiles, occupiedSpace);
-                            highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                            if (meshInGPU->creationTime > appearTime)
+                            if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                             {
                                 bool exact = false;
                                 if (spaceAlreadyOccupied(
                                     overscaledTileIdN, overscaleZoom, *oldTiles, *oldSpace, &exact) && !exact)
                                     meshInGPU->creationTime = appearTime;
-                                else
-                                    shouldInvalidateFrame = true;
                             }
                             occupySpace(overscaledTileIdN, overscaleZoom, minZoomLevel, *actualTiles, *actualSpace);
                             resourcesInGPU.append(qMove(meshInGPU));
@@ -1174,7 +1161,7 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderSimple(bool primaryOnly, Sh
 }
 
 void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
-    bool primaryOnly, int64_t currentTime, ShadowMode shadowMode)
+    bool primaryOnly, ShadowMode shadowMode)
 {
     const auto gpuAPI = getGPUAPI();
     const auto& internalState = getInternalState();
@@ -1263,8 +1250,11 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
                 reinterpret_cast<const GLvoid*>(offsetof(BuildingVertex, sizes)));
             GL_CHECK_RESULT;
 
-            const auto fadeHeight = qMin(10000.0, exp(10.0
-                * static_cast<double>(currentTime - resource->creationTime) / BUILDINGS_FADE_ANIMATION_PERIOD) - 1.0);
+            auto fadeHeight = 10000.0;
+            const auto progressMs =
+                qMax(qMin(_tiltFadeProgressMs, _frameTime - resource->creationTime), static_cast<int64_t>(0));
+            if (resource->isDenseObject && progressMs < BUILDINGS_FADE_ANIMATION_PERIOD)
+                fadeHeight = qMin(fadeHeight, std::expm1(10.0 * progressMs / BUILDINGS_FADE_ANIMATION_PERIOD));
             glUniform1f(*_colorProgram.fs.param.fadeHeight, static_cast<float>(fadeHeight));
             GL_CHECK_RESULT;
 
@@ -1282,6 +1272,28 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     bool ok = true;
     const bool forShadowmap = shadowMode == ShadowMode::Build;
 
+    // The color pass reuses the time sampled for this frame's shadow pass.
+    if (shadowMode != ShadowMode::Use)
+    {
+        const int64_t frameTime = QDateTime::currentMSecsSinceEpoch();
+        // Finish the time step in the old direction before reacting to a threshold crossing.
+        if (_frameTime != 0)
+        {
+            const auto elapsed = qBound<int64_t>(0, frameTime - _frameTime, BUILDINGS_FADE_ANIMATION_PERIOD);
+            _tiltFadeProgressMs = qBound<int64_t>(0, _tiltFadeProgressMs + (_showBuildings ? elapsed : -elapsed),
+                BUILDINGS_FADE_ANIMATION_PERIOD);
+        }
+
+        if (currentState.elevationAngle < BUILDINGS_APPEAR_ELEVATION_ANGLE)
+            _showBuildings = true;
+        else if (currentState.elevationAngle > BUILDINGS_DISAPPEAR_ELEVATION_ANGLE)
+            _showBuildings = false;
+
+        if (_frameTime == 0)
+            _tiltFadeProgressMs = _showBuildings ? BUILDINGS_FADE_ANIMATION_PERIOD : 0;
+        _frameTime = frameTime;
+    }
+
     if (_init3DObjectsType != Init3DObjectsType::Complete)
     {
         const auto init3DObjectsType = _init3DObjectsType;
@@ -1295,6 +1307,14 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
         return StageResult::Wait;
     }
 
+    if (!forShadowmap && !_showBuildings && _tiltFadeProgressMs == 0)
+    {
+        resourcesInGPU.clear();
+        oldTiles->clear();
+        oldSpace->clear();
+        return StageResult::Success;
+    }
+
     const auto resourcesCollection = getResources().getCollectionSnapshot(MapRendererResourceType::Map3DObjects,
         std::static_pointer_cast<IMapDataProvider>(currentState.map3DObjectsProvider));
 
@@ -1303,21 +1323,13 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
 
     const float buildingsAlpha = renderer->get3DBuildingsAlpha();
     const int viewableDetalizationLevel = renderer->get3DBuildingsDetalization();
-    bool highDetalizationLevel = false;
-    bool shouldInvalidateFrame = false;
+    const auto appearTime = _frameTime - BUILDINGS_FADE_ANIMATION_PERIOD;
 
     resourcesInGPU.clear();
 
-    const int64_t currentTime = QDateTime::currentMSecsSinceEpoch();
-
     actualTiles->clear();
     actualSpace->clear();
-    getResourcesInGPU(
-        resourcesCollection,
-        viewableDetalizationLevel,
-        highDetalizationLevel,
-        currentTime - BUILDINGS_FADE_ANIMATION_PERIOD,
-        shouldInvalidateFrame);
+    getResourcesInGPU(resourcesCollection, viewableDetalizationLevel, appearTime);
 
     if (actualTiles == &_firstTiles)
     {
@@ -1334,13 +1346,39 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
         oldSpace = &_secondSpace;
     }
 
-    if (resourcesInGPU.isEmpty())
+    bool highDetalizationLevel = false;
+    // The shadow map always uses the full geometry, including buildings hidden by tilt.
+    if (!forShadowmap)
     {
-        return StageResult::Success;
+        const bool tiltFading = _tiltFadeProgressMs != (_showBuildings ? BUILDINGS_FADE_ANIMATION_PERIOD : 0);
+        for (const auto& resource : constOf(resourcesInGPU))
+        {
+            if (!resource->isDenseObject)
+                continue;
+            highDetalizationLevel = true;
+            if ((tiltFading || resource->creationTime > appearTime)
+                && resource->indexBuffer && resource->indexBuffer->itemsCount > 0)
+            {
+                invalidateFrame();
+                break;
+            }
+        }
+
+        // Simple buildings switch at the threshold, even while detailed tiles are still fading.
+        if (!_showBuildings || _tiltFadeProgressMs == 0)
+        {
+            auto visibleEnd = resourcesInGPU.begin();
+            for (const auto& mesh : constOf(resourcesInGPU))
+            {
+                if (mesh->isDenseObject ? _tiltFadeProgressMs != 0 : _showBuildings)
+                    *visibleEnd++ = mesh;
+            }
+            resourcesInGPU.erase(visibleEnd, resourcesInGPU.end());
+        }
     }
 
-    if (shouldInvalidateFrame)
-        invalidateFrame();
+    if (resourcesInGPU.isEmpty())
+        return StageResult::Success;
 
     const bool needsDepthPrepass = forShadowmap || (buildingsAlpha > 0.0 && buildingsAlpha < 1.0f);
 
@@ -1378,7 +1416,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(true, currentTime, shadowMode);
+        renderColor(true, shadowMode);
     else if (!forShadowmap)
         renderSimple(true, shadowMode);
 
@@ -1409,7 +1447,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(false, currentTime, shadowMode);
+        renderColor(false, shadowMode);
     else if (!forShadowmap)
         renderSimple(false, shadowMode);
 
