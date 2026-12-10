@@ -51,6 +51,7 @@ namespace OsmAnd
         {
             TileEntry(const TiledEntriesCollection<TileEntry>& collection, const TileId tileId, const ZoomLevel zoom)
                 : TiledEntriesCollectionEntryWithState(collection, tileId, zoom)
+                , collectionLink(link)
                 , dataIsPresent(false)
             {
             }
@@ -60,6 +61,7 @@ namespace OsmAnd
                 safeUnlink();
             }
 
+            const std::weak_ptr<Link> collectionLink;
             bool dataIsPresent;
             std::weak_ptr<AmenitySymbolsProvider::Data> dataWeakRef;
 
@@ -67,6 +69,7 @@ namespace OsmAnd
             QWaitCondition loadedCondition;
         };
         mutable TiledEntriesCollection<TileEntry> _tileReferences;
+        QAtomicInteger<uint64_t> _tileGeneration{0};
 
         uint32_t getTileId(const AreaI& tileBBox31, const PointI& point);
         AreaD calculateRect(double x, double y, double width, double height);
@@ -75,6 +78,8 @@ namespace OsmAnd
         void setDataObtainedHandler(
             const std::function<void(const TileId tileId, const ZoomLevel zoom)>& handler);
         void notifyDataObtained(const TileId tileId, const ZoomLevel zoom);
+        bool cacheAmenities(const TileId tileId, const ZoomLevel zoom,
+            const QList<std::shared_ptr<const Amenity>>& amenities, const uint64_t generation);
     protected:
         AmenitySymbolsProvider_P(AmenitySymbolsProvider* owner);
 
