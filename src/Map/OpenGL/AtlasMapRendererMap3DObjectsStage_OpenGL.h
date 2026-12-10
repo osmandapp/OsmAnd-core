@@ -65,7 +65,7 @@ namespace OsmAnd
                 struct
                 {
                     GLlocation alpha;
-                    GLlocation fadeHeight;
+                    GLlocation fade;
                     GLlocation cameraPosition;
                     GLlocation lightDirection;
                     GLlocation shadowmap;
@@ -79,6 +79,7 @@ namespace OsmAnd
         bool _showBuildings = true;
         int64_t _frameTime = 0;
         int64_t _tiltFadeProgressMs = 0;
+        int64_t _tiltRevealProgressMs = 0;
         QList<std::shared_ptr<const GPUAPI::MeshInGPU>> resourcesInGPU;
         QMap<int, QSet<TileId>> _firstTiles;
         QMap<int, QSet<TileId>> _firstSpace;
@@ -101,7 +102,7 @@ namespace OsmAnd
         void renderDepth(bool primaryOnly, bool forShadowmap);
         void configureShadowmap(const Model3DProgram& program, ShadowMode shadowMode);
         void renderSimple(bool primaryOnly, ShadowMode shadowMode);
-        void renderColor(bool primaryOnly, ShadowMode shadowMode);
+        void renderColor(bool primaryOnly, int64_t revealTime, ShadowMode shadowMode);
         std::shared_ptr<const GPUAPI::MeshInGPU> captureResourceInGPU(
             const std::shared_ptr<const IMapRendererResourcesCollection>& resourcesCollection,
             TileId normalizedTileId,

@@ -394,7 +394,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
             PARAM_INPUT highp float v2f_height;
             
             uniform float param_fs_alpha;
-            uniform float param_fs_fadeHeight;
+            uniform vec2 param_fs_fade; // Reveal height in meters (x) and opacity multiplier (y).
             uniform vec3 param_fs_cameraPosition;
             uniform vec3 param_fs_lightDirection;
             %ShadowFragmentShader%
@@ -431,7 +431,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 d /= 1.0 + exp(-v2f_height * 0.05) * 0.2;
                 d *= 1.0 + pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
                 vec3 color = mix(v2f_pointColor.rgb * d, vec3(1.0), mix(h, 0.0, shadow));
-                float alpha = param_fs_alpha * min(param_fs_fadeHeight / max(v2f_height, 0.001), 1.0);
+                float alpha = param_fs_alpha * param_fs_fade.y * min(param_fs_fade.x / max(v2f_height, 0.001), 1.0);
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), alpha);
             }
         )");
@@ -513,7 +513,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
     ok = ok && lookup->lookupLocation(_colorProgram.vs.param.metersPerUnit, "param_vs_metersPerUnit", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.vs.param.zScaleFactor, "param_vs_zScaleFactor", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.alpha, "param_fs_alpha", GlslVariableType::Uniform);
-    ok = ok && lookup->lookupLocation(_colorProgram.fs.param.fadeHeight, "param_fs_fadeHeight", GlslVariableType::Uniform);
+    ok = ok && lookup->lookupLocation(_colorProgram.fs.param.fade, "param_fs_fade", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.cameraPosition, "param_fs_cameraPosition", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.lightDirection, "param_fs_lightDirection", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.shadowmap, "param_fs_shadowmap", GlslVariableType::Uniform);
@@ -698,6 +698,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initialize()
     GL_CHECK_PRESENT(glUniform4f);
     GL_CHECK_PRESENT(glUniform2i);
     GL_CHECK_PRESENT(glUniform1f);
+    GL_CHECK_PRESENT(glUniform2f);
     GL_CHECK_PRESENT(glUniform1i);
     GL_CHECK_PRESENT(glDrawElements);
     GL_CHECK_PRESENT(glEnable);
@@ -1161,7 +1162,7 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderSimple(bool primaryOnly, Sh
 }
 
 void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
-    bool primaryOnly, ShadowMode shadowMode)
+    bool primaryOnly, int64_t revealTime, ShadowMode shadowMode)
 {
     const auto gpuAPI = getGPUAPI();
     const auto& internalState = getInternalState();
@@ -1206,6 +1207,9 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
     GL_CHECK_RESULT;
 
     gpuAPI->useVAO(_colorVao);
+
+    const float opacity = _tiltRevealProgressMs > 0
+        ? static_cast<float>(_tiltFadeProgressMs) / _tiltRevealProgressMs : 0.0f;
 
     for (const auto& resource : resourcesInGPU)
     {
@@ -1252,10 +1256,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
 
             auto fadeHeight = 10000.0;
             const auto progressMs =
-                qMax(qMin(_tiltFadeProgressMs, _frameTime - resource->creationTime), static_cast<int64_t>(0));
+                qMax(qMin(_tiltRevealProgressMs, revealTime - resource->creationTime), static_cast<int64_t>(0));
             if (resource->isDenseObject && progressMs < BUILDINGS_FADE_ANIMATION_PERIOD)
                 fadeHeight = qMin(fadeHeight, std::expm1(10.0 * progressMs / BUILDINGS_FADE_ANIMATION_PERIOD));
-            glUniform1f(*_colorProgram.fs.param.fadeHeight, static_cast<float>(fadeHeight));
+            glUniform2f(*_colorProgram.fs.param.fade,
+                static_cast<float>(fadeHeight),
+                resource->isDenseObject ? opacity : 1.0f);
             GL_CHECK_RESULT;
 
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount),
@@ -1291,6 +1297,8 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
 
         if (_frameTime == 0)
             _tiltFadeProgressMs = _showBuildings ? BUILDINGS_FADE_ANIMATION_PERIOD : 0;
+        // Keep the reached reveal height through reversals. Start a fresh reveal after the building disappears.
+        _tiltRevealProgressMs = _tiltFadeProgressMs == 0 ? 0 : qMax(_tiltRevealProgressMs, _tiltFadeProgressMs);
         _frameTime = frameTime;
     }
 
@@ -1323,7 +1331,10 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
 
     const float buildingsAlpha = renderer->get3DBuildingsAlpha();
     const int viewableDetalizationLevel = renderer->get3DBuildingsDetalization();
-    const auto appearTime = _frameTime - BUILDINGS_FADE_ANIMATION_PERIOD;
+    // Freeze tile reveals during fade-out, including when a tile is replaced at a different zoom.
+    const auto fadeOutMs = _tiltRevealProgressMs - _tiltFadeProgressMs;
+    const auto revealTime = _frameTime - fadeOutMs;
+    const auto appearTime = revealTime - BUILDINGS_FADE_ANIMATION_PERIOD;
 
     resourcesInGPU.clear();
 
@@ -1365,12 +1376,14 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
         }
 
         // Simple buildings switch at the threshold, even while detailed tiles are still fading.
-        if (!_showBuildings || _tiltFadeProgressMs == 0)
+        if (!_showBuildings || _tiltFadeProgressMs == 0 || fadeOutMs > 0)
         {
             auto visibleEnd = resourcesInGPU.begin();
             for (const auto& mesh : constOf(resourcesInGPU))
             {
-                if (mesh->isDenseObject ? _tiltFadeProgressMs != 0 : _showBuildings)
+                const bool visible = mesh->isDenseObject
+                    ? _tiltFadeProgressMs != 0 && mesh->creationTime < revealTime : _showBuildings;
+                if (visible)
                     *visibleEnd++ = mesh;
             }
             resourcesInGPU.erase(visibleEnd, resourcesInGPU.end());
@@ -1380,7 +1393,8 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     if (resourcesInGPU.isEmpty())
         return StageResult::Success;
 
-    const bool needsDepthPrepass = forShadowmap || (buildingsAlpha > 0.0 && buildingsAlpha < 1.0f);
+    const bool fadingOpacity = highDetalizationLevel && fadeOutMs > 0;
+    const bool needsDepthPrepass = forShadowmap || (buildingsAlpha > 0.0f && (buildingsAlpha < 1.0f || fadingOpacity));
 
     // Only draw where the stencil value is NOT 1 to make certain important symbols could be clearly seen through
     if (!forShadowmap)
@@ -1416,7 +1430,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(true, shadowMode);
+        renderColor(true, revealTime, shadowMode);
     else if (!forShadowmap)
         renderSimple(true, shadowMode);
 
@@ -1447,7 +1461,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(false, shadowMode);
+        renderColor(false, revealTime, shadowMode);
     else if (!forShadowmap)
         renderSimple(false, shadowMode);
 
