@@ -226,6 +226,13 @@ public abstract class MapRendererView extends FrameLayout {
     private int _windowHeight;
     private boolean _inWindow;
 
+    /**
+     * Horizontal shift of the projection center of this view, in pixels. Kept per view, not only in the
+     * renderer: the renderer is handed over between views (phone map, Android Auto, flyover recorder),
+     * and each view puts its own shift back when it takes the renderer.
+     */
+    private float _projectionCenterShift;
+
     private int frameId;
 
     /**
@@ -397,6 +404,9 @@ public abstract class MapRendererView extends FrameLayout {
             _mapAnimator = new MapAnimator(false);
         }
         _mapAnimator.setMapRenderer(_mapRenderer);
+
+        // A renderer taken over from another view still carries that view's projection center
+        _mapRenderer.setProjectionCenterShift(_projectionCenterShift);
 
         // Create map markers animator
         if (_mapMarkersAnimator == null) {
@@ -1250,6 +1260,24 @@ public abstract class MapRendererView extends FrameLayout {
         NativeCore.checkIfLoaded();
 
         return _mapRenderer.setFieldOfView(fieldOfView);
+    }
+
+    /**
+     * Moves the vanishing point of the 3D view horizontally by {@code shiftX} pixels from the viewport center
+     * (positive = right). Same picture as rendering a wider view and cropping it, without rendering the hidden part.
+     */
+    public final boolean setProjectionCenterShift(float shiftX) {
+        _projectionCenterShift = shiftX;
+        if (_mapRenderer == null) {
+            return false;
+        }
+        NativeCore.checkIfLoaded();
+
+        return _mapRenderer.setProjectionCenterShift(shiftX);
+    }
+
+    public final float getProjectionCenterShift() {
+        return _projectionCenterShift;
     }
 
     public final boolean setVisibleDistance(float visibleDistance) {
@@ -2506,6 +2534,7 @@ public abstract class MapRendererView extends FrameLayout {
                 _mapRenderer.setWindowSize(new PointI(width, height));
                 _mapRenderer.setViewport(new AreaI(new PointI(0, 0), new PointI(width, height)));
                 _mapRenderer.setFlip(!_inWindow);
+                _mapRenderer.setProjectionCenterShift(_projectionCenterShift);
             }
 
             // Setup rendering options
