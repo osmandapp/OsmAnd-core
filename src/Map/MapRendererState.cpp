@@ -10,6 +10,7 @@ OsmAnd::MapRendererState::MapRendererState()
     , sunAzimuth(315.0f)
     , sunTime(-1)
     , fieldOfView(16.5f)
+    , projectionCenterShiftX(0.0f)
     , visibleDistance(3500.0f)
     , detailedDistance(0.5f)
     , skyColor(ColorRGB(255, 255, 255))
@@ -63,6 +64,7 @@ OsmAnd::MapState OsmAnd::MapRendererState::getMapState() const
     mapState.flatEarth = flatEarth;
     mapState.castSunShadows = castSunShadows;
     mapState.fieldOfView = fieldOfView;
+    mapState.projectionCenterShiftX = projectionCenterShiftX;
     mapState.visibleDistance = visibleDistance;
     mapState.detailedDistance = detailedDistance;
     mapState.skyColor = skyColor;
@@ -107,6 +109,7 @@ OsmAnd::MapState OsmAnd::MapRendererState::getMapState() const
 
 OsmAnd::MapState::MapState()
     : fieldOfView(16.5f)
+    , projectionCenterShiftX(0.0f)
     , visibleDistance(3500.0f)
     , detailedDistance(0.5f)
     , skyColor(ColorRGB(255, 255, 255))
