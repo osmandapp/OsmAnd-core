@@ -62,6 +62,8 @@ namespace OsmAnd
         float zFar;
         float projectionPlaneHalfHeight;
         float projectionPlaneHalfWidth;
+        // Horizontal shift of the frustum window on the near plane (left = -halfWidth + shift, right = halfWidth + shift)
+        float projectionPlaneShiftX;
         float aspectRatio;
         float fovInRadians;
         float referenceTileSizeOnScreenInPixels;

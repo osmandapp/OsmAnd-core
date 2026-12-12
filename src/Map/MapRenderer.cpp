@@ -2368,6 +2368,34 @@ bool OsmAnd::MapRenderer::setFieldOfView(const float fieldOfView, bool forcedUpd
     return true;
 }
 
+bool OsmAnd::MapRenderer::setProjectionCenterShift(const float shiftX, bool forcedUpdate /*= false*/)
+{
+    QMutexLocker scopedLocker(&_requestedStateMutex);
+
+    if (!std::isfinite(shiftX))
+        return false;
+
+    bool update = forcedUpdate || _requestedState.projectionCenterShiftX != shiftX;
+    if (!update)
+        return false;
+
+    _requestedState.projectionCenterShiftX = shiftX;
+    _requestedState.isChanged = true;
+
+    setMapTarget(_requestedState, forcedUpdate);
+
+    notifyRequestedStateWasUpdated(MapRendererStateChange::ProjectionCenterShift);
+
+    return true;
+}
+
+float OsmAnd::MapRenderer::getProjectionCenterShift() const
+{
+    QMutexLocker scopedLocker(&_requestedStateMutex);
+
+    return _requestedState.projectionCenterShiftX;
+}
+
 bool OsmAnd::MapRenderer::setVisibleDistance(const float visibleDistance, bool forcedUpdate /*= false*/)
 {
     QMutexLocker scopedLocker(&_requestedStateMutex);

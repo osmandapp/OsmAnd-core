@@ -154,6 +154,11 @@ namespace OsmAnd
         virtual bool setFlip(bool flip, bool forcedUpdate = false) = 0;
         virtual bool setFlatEarth(bool flatEarth, bool forcedUpdate = false) = 0;
         virtual bool setFieldOfView(const float fieldOfView, bool forcedUpdate = false) = 0;
+        // Horizontal shift (in pixels) of the projection center from the viewport center: the vanishing point of
+        // the perspective view moves by this many pixels (positive = to the right). Same image as rendering a wider
+        // viewport with a symmetric frustum and cropping it, but without rendering the hidden part.
+        virtual bool setProjectionCenterShift(const float shiftX, bool forcedUpdate = false) = 0;
+        virtual float getProjectionCenterShift() const = 0;
         virtual bool setVisibleDistance(const float visibleDistance, bool forcedUpdate = false) = 0;
         virtual bool setDetailedDistance(const float detailedDistance, bool forcedUpdate = false) = 0;
         virtual bool setSkyColor(const FColorRGB& color, bool forcedUpdate = false) = 0;

@@ -257,7 +257,8 @@ OsmAnd::MapRendererStage::StageResult OsmAnd::AtlasMapRendererSkyStage_OpenGL::r
 
     // Set projection matrix:
     const auto skyPerspectiveProjection = glm::frustum(
-        -internalState.projectionPlaneHalfWidth, internalState.projectionPlaneHalfWidth,
+        -internalState.projectionPlaneHalfWidth + internalState.projectionPlaneShiftX,
+        internalState.projectionPlaneHalfWidth + internalState.projectionPlaneShiftX,
         -internalState.projectionPlaneHalfHeight, internalState.projectionPlaneHalfHeight,
         internalState.zNear, internalState.zFar * 2.0f);
     glUniformMatrix4fv(_program.vs.param.mProjection,
@@ -284,7 +285,7 @@ OsmAnd::MapRendererStage::StageResult OsmAnd::AtlasMapRendererSkyStage_OpenGL::r
 
     // Set parameters of the sky
     glUniform4f(_program.fs.param.skySize,
-        internalState.aspectRatio,
+        internalState.skyplaneSize.x / internalState.skyplaneSize.y,
         internalState.skyLine,
         internalState.skyTargetToCenter,
         internalState.skyBackToCenter);

@@ -472,10 +472,13 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::updateInternalState(
     internalState->projectionPlaneHalfHeight = static_cast<float>(static_cast<double>(_zNear) * fovTangent);
     internalState->sizeOfPixelInWorld = internalState->projectionPlaneHalfHeight * 2.0f / state.viewport.height();
     internalState->projectionPlaneHalfWidth = internalState->projectionPlaneHalfHeight * internalState->aspectRatio;
+    // Projection center moves right on screen when the frustum window moves left on the near plane
+    internalState->projectionPlaneShiftX = -state.projectionCenterShiftX * internalState->sizeOfPixelInWorld;
 
     // Setup perspective projection with fake Z-far plane
     internalState->mPerspectiveProjection = glm::frustum(
-        -internalState->projectionPlaneHalfWidth, internalState->projectionPlaneHalfWidth,
+        -internalState->projectionPlaneHalfWidth + internalState->projectionPlaneShiftX,
+        internalState->projectionPlaneHalfWidth + internalState->projectionPlaneShiftX,
         -internalState->projectionPlaneHalfHeight, internalState->projectionPlaneHalfHeight,
         _zNear, 1000.0f);
 
@@ -648,7 +651,9 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::updateInternalState(
         else
         {
             // Calculate radial distance from camera to the limit of visible tiles
-            auto f = fovTangent * qMax(internalState->aspectRatio, 1.0f) * 2.0;
+            const auto widestAspectRatio = (internalState->projectionPlaneHalfWidth
+                + qAbs(internalState->projectionPlaneShiftX)) / internalState->projectionPlaneHalfHeight;
+            auto f = fovTangent * qMax(widestAspectRatio, 1.0f) * 2.0;
             f = f * f + 1.0;
             const auto ds = distanceToCamera * distanceToCamera;
             const auto k = ds - f * (ds - radiusInWorld * radiusInWorld);
@@ -685,7 +690,8 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::updateInternalState(
 
     // Recalculate perspective projection
     internalState->mPerspectiveProjection = glm::frustum(
-        -internalState->projectionPlaneHalfWidth, internalState->projectionPlaneHalfWidth,
+        -internalState->projectionPlaneHalfWidth + internalState->projectionPlaneShiftX,
+        internalState->projectionPlaneHalfWidth + internalState->projectionPlaneShiftX,
         -internalState->projectionPlaneHalfHeight, internalState->projectionPlaneHalfHeight,
         _zNear, internalState->zFar);
     internalState->mPerspectiveProjectionInv = glm::inverse(internalState->mPerspectiveProjection);
@@ -704,11 +710,12 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::updateInternalState(
     {
         // 4 points of frustum near clipping box in camera coordinate space
         const auto planeHalfWidth = internalState->projectionPlaneHalfWidth;
+        const auto planeShiftX = internalState->projectionPlaneShiftX;
         const auto planeHalfHeight = internalState->projectionPlaneHalfHeight;
-        const glm::vec4 nTL_c(-planeHalfWidth, +planeHalfHeight, -_zNear, 1.0f);
-        const glm::vec4 nTR_c(+planeHalfWidth, +planeHalfHeight, -_zNear, 1.0f);
-        const glm::vec4 nBL_c(-planeHalfWidth, -planeHalfHeight, -_zNear, 1.0f);
-        const glm::vec4 nBR_c(+planeHalfWidth, -planeHalfHeight, -_zNear, 1.0f);
+        const glm::vec4 nTL_c(-planeHalfWidth + planeShiftX, +planeHalfHeight, -_zNear, 1.0f);
+        const glm::vec4 nTR_c(+planeHalfWidth + planeShiftX, +planeHalfHeight, -_zNear, 1.0f);
+        const glm::vec4 nBL_c(-planeHalfWidth + planeShiftX, -planeHalfHeight, -_zNear, 1.0f);
+        const glm::vec4 nBR_c(+planeHalfWidth + planeShiftX, -planeHalfHeight, -_zNear, 1.0f);
 
         // Transform 4 frustum vertices + camera center to global space
         const auto nTL_g = internalState->mCameraViewInv * nTL_c;
@@ -725,7 +732,9 @@ bool OsmAnd::AtlasMapRenderer_OpenGL::updateInternalState(
 
     // Calculate skyplane size
     float zSkyplaneK = internalState->zFar / _zNear;
-    internalState->skyplaneSize.x = zSkyplaneK * internalState->projectionPlaneHalfWidth;
+    // Skyplane is centered on the camera axis, so it has to reach the farther side of a shifted frustum
+    internalState->skyplaneSize.x =
+        zSkyplaneK * (internalState->projectionPlaneHalfWidth + qAbs(internalState->projectionPlaneShiftX));
     internalState->skyplaneSize.y = zSkyplaneK * internalState->projectionPlaneHalfHeight;
 
     // Determine skyline position and fog parameters    
@@ -812,11 +821,12 @@ void OsmAnd::AtlasMapRenderer_OpenGL::computeVisibleArea(InternalState* internal
 
     // 4 points of frustum near clipping box in camera coordinate space
     const auto planeHalfWidth = internalState->projectionPlaneHalfWidth;
+    const auto planeShiftX = internalState->projectionPlaneShiftX;
     const auto planeHalfHeight = internalState->projectionPlaneHalfHeight;
-    const glm::vec4 nTL_c(-planeHalfWidth, +planeHalfHeight, -_zNear, 1.0f);
-    const glm::vec4 nTR_c(+planeHalfWidth, +planeHalfHeight, -_zNear, 1.0f);
-    const glm::vec4 nBL_c(-planeHalfWidth, -planeHalfHeight, -_zNear, 1.0f);
-    const glm::vec4 nBR_c(+planeHalfWidth, -planeHalfHeight, -_zNear, 1.0f);
+    const glm::vec4 nTL_c(-planeHalfWidth + planeShiftX, +planeHalfHeight, -_zNear, 1.0f);
+    const glm::vec4 nTR_c(+planeHalfWidth + planeShiftX, +planeHalfHeight, -_zNear, 1.0f);
+    const glm::vec4 nBL_c(-planeHalfWidth + planeShiftX, -planeHalfHeight, -_zNear, 1.0f);
+    const glm::vec4 nBR_c(+planeHalfWidth + planeShiftX, -planeHalfHeight, -_zNear, 1.0f);
 
     // 4 points of frustum lower detail plane in camera coordinate space
     const auto zMid = lowerDetail;
@@ -2988,8 +2998,10 @@ double OsmAnd::AtlasMapRenderer_OpenGL::getDistanceFactor(const MapRendererState
     const auto aspectRatio = static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight);
     const auto projectionPlaneHalfHeight = static_cast<float>(_zNear * qTan(qDegreesToRadians(state.fieldOfView)));
     const auto projectionPlaneHalfWidth = static_cast<float>(projectionPlaneHalfHeight * aspectRatio);
+    const auto projectionPlaneShiftX =
+        -state.projectionCenterShiftX * projectionPlaneHalfHeight * 2.0f / static_cast<float>(viewportHeight);
     const auto mPerspectiveProjection = glm::frustum(
-        -projectionPlaneHalfWidth, projectionPlaneHalfWidth,
+        -projectionPlaneHalfWidth + projectionPlaneShiftX, projectionPlaneHalfWidth + projectionPlaneShiftX,
         -projectionPlaneHalfHeight, projectionPlaneHalfHeight,
         _zNear, 1000.0f);
     baseUnits = static_cast<double>(TileSize3D)

@@ -64,7 +64,8 @@ namespace OsmAnd
         SymbolsOpacity,
         DateTime,
         TimePeriod,
-        DetailLevel
+        DetailLevel,
+        ProjectionCenterShift
     };
     typedef Bitmask<MapRendererStateChange> MapRendererStateChanges;
 
@@ -88,6 +89,7 @@ namespace OsmAnd
         bool flatEarth;
         bool castSunShadows;
         float fieldOfView;
+        float projectionCenterShiftX;
         float visibleDistance;
         float detailedDistance;
         FColorRGB skyColor;
@@ -163,6 +165,7 @@ namespace OsmAnd
         float sunAzimuth;
         int64_t sunTime;
         float fieldOfView;
+        float projectionCenterShiftX;
         float visibleDistance;
         float detailedDistance;
         FColorRGB skyColor;
