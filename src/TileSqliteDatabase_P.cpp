@@ -7,6 +7,7 @@
 #include "restore_internal_warnings.h"
 
 #include "Logging.h"
+#include "Map/MapRasterLayerCache.h"
 
 OsmAnd::TileSqliteDatabase_P::TileSqliteDatabase_P(TileSqliteDatabase* owner_, bool updateBoundsAfterEviction)
     : _isOpened(0)
@@ -469,6 +470,11 @@ bool OsmAnd::TileSqliteDatabase_P::enableRasterTileSupport()
     if (!execStatement(_database, QStringLiteral("SELECT cache_key FROM tiles LIMIT 0"), true)
         && !execStatement(_database, QStringLiteral("ALTER TABLE tiles ADD COLUMN cache_key BLOB")))
         return false;
+    if (!execStatement(_database, QStringLiteral("SELECT weight FROM tiles LIMIT 0"), true)
+        && !execStatement(_database, QStringLiteral("ALTER TABLE tiles ADD COLUMN weight INTEGER NOT NULL DEFAULT 0")))
+        return false;
+    if (!execStatement(_database, QStringLiteral("CREATE INDEX IF NOT EXISTS raster_tile_weight ON tiles(weight)")))
+        return false;
 
     auto initialized = prepareStatement(_database,
         QStringLiteral("SELECT 1 FROM raster_tile_size WHERE id=1 AND "
@@ -485,9 +491,7 @@ bool OsmAnd::TileSqliteDatabase_P::enableRasterTileSupport()
         " + COALESCE(length(NEW.cache_key),0)");
     // Count all newly written bytes, including replacements. Ignoring removed bytes
     // keeps this an upper bound even when SQLite does not fire REPLACE delete triggers.
-    const bool initializedSize = execStatement(_database,
-        QStringLiteral("CREATE TABLE IF NOT EXISTS raster_tile_size ("
-            "id INTEGER PRIMARY KEY CHECK(id=1), size INTEGER NOT NULL, added INTEGER NOT NULL)"))
+    const bool initializedSize = execStatement(_database, QString::fromLatin1(CreateRasterSizeTable))
         && execStatement(_database, QStringLiteral("INSERT OR REPLACE INTO raster_tile_size "
             "SELECT 1, COALESCE(SUM(%1),0), 0 FROM tiles").arg(bytes))
         && execStatement(_database, QStringLiteral("CREATE TRIGGER IF NOT EXISTS raster_tile_size_insert "
@@ -1602,7 +1606,7 @@ bool OsmAnd::TileSqliteDatabase_P::retrieveTileData(
 
 bool OsmAnd::TileSqliteDatabase_P::retrieveRasterPayload(
     TileId tileId, ZoomLevel zoom, int64_t specification, TileSqliteDatabase::RasterPayload payload,
-    ZoomLevel detailedZoom, const QByteArray& cacheKey, int maxBytes, QByteArray& outData, int64_t& outTimestamp) const
+    ZoomLevel detailedZoom, const QByteArray& cacheKey, int maxBytes, QByteArray& outData)
 {
     if (!isOpened() || zoom < getMinZoom() || zoom > getMaxZoom())
         return false;
@@ -1611,30 +1615,50 @@ bool OsmAnd::TileSqliteDatabase_P::retrieveRasterPayload(
     const auto column = payload == TileSqliteDatabase::RasterPayload::Image
         ? QStringLiteral("image") : QStringLiteral("primitives");
 
-    QReadLocker lock(&_lock);
-    const auto statement = prepareStatement(_database, QStringLiteral(
-        "SELECT %1, timestamp FROM tiles WHERE x=:x AND y=:y AND z=:z AND s=:s "
-        "AND detailed_zoom=:detail AND cache_key=:key AND typeof(%1)='blob' "
-        "AND length(%1) BETWEEN 1 AND :max").arg(column));
-    if (!statement || !configureStatement(invertedY, invertedZoom, statement, tileId, zoom, specification)
-        || !bindStatementParameter(statement, QStringLiteral(":detail"), int(detailedZoom))
-        || !bindStatementParameter(statement, QStringLiteral(":key"), cacheKey)
-        || !bindStatementParameter(statement, QStringLiteral(":max"), maxBytes))
+    qint64 rowId;
+    qint64 weight;
+    {
+        QReadLocker lock(&_lock);
+        const auto statement = prepareStatement(_database, QStringLiteral(
+            "SELECT %1, rowid, weight FROM tiles WHERE x=:x AND y=:y AND z=:z AND s=:s "
+            "AND detailed_zoom=:detail AND cache_key=:key AND typeof(%1)='blob' "
+            "AND length(%1) BETWEEN 1 AND :max").arg(column));
+        if (!statement || !configureStatement(invertedY, invertedZoom, statement, tileId, zoom, specification)
+            || !bindStatementParameter(statement, QStringLiteral(":detail"), int(detailedZoom))
+            || !bindStatementParameter(statement, QStringLiteral(":key"), cacheKey)
+            || !bindStatementParameter(statement, QStringLiteral(":max"), maxBytes))
+            return false;
+        const auto result = stepStatement(statement);
+        if (result < 0)
+            LogPrintf(LogSeverityLevel::Error, "Failed to read raster payload for %dx%d@%d: %s",
+                tileId.x, tileId.y, zoom, sqlite3_errmsg(_database.get()));
+        if (result <= 0)
+            return false;
+        outData = readStatementValue(statement, 0).toByteArray();
+        rowId = sqlite3_column_int64(statement.get(), 1);
+        weight = sqlite3_column_int64(statement.get(), 2);
+    }
+    if (outData.isEmpty())
         return false;
-    const auto result = stepStatement(statement);
-    if (result < 0)
-        LogPrintf(LogSeverityLevel::Error, "Failed to read raster payload for %dx%d@%d: %s",
-            tileId.x, tileId.y, zoom, sqlite3_errmsg(_database.get()));
-    if (result <= 0)
-        return false;
+    const auto hour = TileSqliteDatabase::rasterWeightHour(QDateTime::currentMSecsSinceEpoch());
+    if ((weight & 0xfffff) == hour)
+        return true;
 
-    const auto timestamp = readStatementValue(statement, 1);
-    bool ok = false;
-    outTimestamp = timestamp.toLongLong(&ok);
-    if (!ok && !timestamp.isNull())
-        return false;
-    outData = readStatementValue(statement, 0).toByteArray();
-    return !outData.isEmpty();
+    // Concurrent image and primitives reads may both observe the old weight.
+    // Refresh it once and keep the payload usable if another writer holds the database.
+    QWriteLocker lock(&_lock);
+    const auto update = prepareStatement(_database, QStringLiteral(
+        "UPDATE tiles SET weight = (((weight >> 20) + (:hour - (weight & 1048575)) * %1 "
+        "+ CASE WHEN :hour > (weight & 1048575) THEN %2 ELSE 0 END) << 20) | :hour "
+        "WHERE rowid=:rowid AND cache_key=:key AND weight=:weight")
+        .arg(qBound(0, OSMAND_RASTER_CACHE_HOUR_WEIGHT, 1048576))
+        .arg(qBound(0, OSMAND_RASTER_CACHE_HIT_WEIGHT, 1048576)));
+    if (update && bindStatementParameter(update, QStringLiteral(":rowid"), rowId)
+        && bindStatementParameter(update, QStringLiteral(":key"), cacheKey)
+        && bindStatementParameter(update, QStringLiteral(":weight"), weight)
+        && bindStatementParameter(update, QStringLiteral(":hour"), hour))
+        stepStatement(update);
+    return true;
 }
 
 bool OsmAnd::TileSqliteDatabase_P::obtainTileData(
@@ -1977,7 +2001,8 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
     float minValue /* = 0 */,
     float maxValue /* = 0 */,
     const RasterTileData* pRasterData /* = nullptr */,
-    bool updateTileBounds /* = true */)
+    bool updateTileBounds /* = true */,
+    int64_t staticWeight /* = 0 */)
 {
     if (pRasterData && (data.isEmpty() || pRasterData->primitives.isEmpty()
         || pRasterData->cacheKey.size() != 32
@@ -2020,8 +2045,11 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
         }
         if (pRasterData)
         {
-            head += QStringLiteral(", primitives, detailed_zoom, cache_key");
-            tail += QStringLiteral(", :primitives, :detailed_zoom, :cache_key");
+            head += QStringLiteral(", primitives, detailed_zoom, cache_key, weight");
+            tail += QStringLiteral(", :primitives, :detailed_zoom, :cache_key, "
+                "((:hour * %1 + %2 + :static_weight) << 20) | :hour")
+                .arg(qBound(0, OSMAND_RASTER_CACHE_HOUR_WEIGHT, 1048576))
+                .arg(qBound(0, OSMAND_RASTER_CACHE_HIT_WEIGHT, 1048576));
         }
         const auto statement = prepareStatement(_database, head + tail + QStringLiteral(")"));
         if (!statement || !configureStatement(invertedY, invertedZoomValue, statement, tileId, zoom, specification))
@@ -2048,7 +2076,10 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
         }
         if (pRasterData && (!bindStatementParameter(statement, QStringLiteral(":primitives"), pRasterData->primitives)
             || !bindStatementParameter(statement, QStringLiteral(":detailed_zoom"), int(pRasterData->detailedZoom))
-            || !bindStatementParameter(statement, QStringLiteral(":cache_key"), pRasterData->cacheKey)))
+            || !bindStatementParameter(statement, QStringLiteral(":cache_key"), pRasterData->cacheKey)
+            || !bindStatementParameter(statement, QStringLiteral(":hour"), TileSqliteDatabase::rasterWeightHour(time))
+            || !bindStatementParameter(statement, QStringLiteral(":static_weight"),
+                static_cast<qint64>(staticWeight))))
             return false;
         if (timeSupported && !bindStatementParameter(
             statement, QStringLiteral(":time"), QVariant(static_cast<qint64>(time))))
@@ -2665,19 +2696,19 @@ bool OsmAnd::TileSqliteDatabase_P::trimToSize(
             total.reset();
             if (size > maxBytes)
             {
-                auto oldest = prepareStatement(_database,
-                    QStringLiteral("SELECT rowid, %1 FROM tiles ORDER BY ").arg(bytes) + order);
-                if (!oldest)
+                auto victims = prepareStatement(_database, QStringLiteral("SELECT rowid, %1 FROM tiles ORDER BY ")
+                    .arg(bytes) + (raster ? QStringLiteral("weight, rowid") : order));
+                if (!victims)
                     return false;
                 QStringList rows;
                 while (size > targetBytes)
                 {
-                    if (stepStatement(oldest) <= 0)
+                    if (stepStatement(victims) <= 0)
                         return false;
-                    rows.append(QString::number(readStatementValue(oldest, 0).toLongLong()));
-                    size -= qMin(size, readStatementValue(oldest, 1).toULongLong());
+                    rows.append(QString::number(readStatementValue(victims, 0).toLongLong()));
+                    size -= qMin(size, readStatementValue(victims, 1).toULongLong());
                 }
-                oldest.reset();
+                victims.reset();
                 // Keep SQL statements bounded even for caches containing many tiny tiles.
                 for (int i = 0; i < rows.size(); i += 256)
                 {
@@ -3200,7 +3231,6 @@ bool OsmAnd::TileSqliteDatabase_P::writeMeta(
     const std::shared_ptr<sqlite3>& db,
     const OsmAnd::TileSqliteDatabase_P::Meta& meta)
 {
-    // Keep the cache format marker intact if writing the replacement info table fails.
     if (!execStatement(db, QStringLiteral("BEGIN IMMEDIATE")))
         return false;
     if (replaceMetaTable(db, meta) && execStatement(db, QStringLiteral("COMMIT")))

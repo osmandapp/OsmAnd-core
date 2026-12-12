@@ -6,6 +6,8 @@
 #include <SkCanvas.h>
 #include "restore_internal_warnings.h"
 
+#include <QElapsedTimer>
+
 #include "MapPrimitivesProvider.h"
 #include "MapPrimitivesProvider_P.h"
 #include "MapRasterLayerCache.h"
@@ -52,6 +54,10 @@ sk_sp<SkImage> OsmAnd::MapRasterLayerProvider_Software_P::rasterize(
     const std::shared_ptr<const MapPrimitivesProvider::Data>& primitivesTile,
     MapRasterLayerProvider_Metrics::Metric_obtainData* const metric)
 {
+    QElapsedTimer rasterTimer;
+    if (!primitivesTile->rasterCacheKey.isEmpty())
+        rasterTimer.start();
+
     // Allocate rasterization target
     const auto tileSize = owner->getTileSize();
     SkBitmap bitmap;
@@ -81,10 +87,12 @@ sk_sp<SkImage> OsmAnd::MapRasterLayerProvider_Software_P::rasterize(
 
     bitmap.setImmutable();
     const auto image = bitmap.asImage();
+    const auto rasterizationMs = rasterTimer.isValid() ? rasterTimer.elapsed() : 0;
     const auto cache = primitivesTile->rasterCache.lock();
     if (cache && !primitivesTile->rasterCacheKey.isEmpty() && !request.queryController->isAborted()
         && cache == owner->getLocalCache() && cache == owner->primitivesProvider->_p->getRasterCache()
         && cache->key(request) == primitivesTile->rasterCacheKey)
-        cache->write(request, primitivesTile->rasterCacheKey, image, primitivesTile);
+        cache->write(request, primitivesTile->rasterCacheKey, image, primitivesTile,
+            primitivesTile->primitivesGenerationMs + rasterizationMs);
     return image;
 }

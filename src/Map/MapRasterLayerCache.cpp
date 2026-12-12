@@ -21,16 +21,12 @@
 #include <SkStream.h>
 #include <webp/decode.h>
 #include <include/encode/SkWebpEncoder.h>
-#include <sqlite3.h>
+#include "TileSqliteDatabase_P.h"
 #include "ICoreResourcesProvider.h"
 #include "IMapStyle.h"
 #include <QMap>
 #include <QSet>
 #include <map>
-
-#ifndef OSMAND_RASTER_CACHE_WRITE_THREADS
-#define OSMAND_RASTER_CACHE_WRITE_THREADS 16
-#endif
 
 namespace
 {
@@ -354,9 +350,6 @@ namespace
         return fingerprints.emplace(owner, key).first->second;
     }
 
-    constexpr quint32 Version = 1;
-    constexpr int MaxRecordSize = 64 * 1024 * 1024;
-
     std::shared_ptr<QReadWriteLock> databaseLock(const QString& filename)
     {
         const QFileInfo file(filename);
@@ -429,32 +422,53 @@ namespace
         return SkImage::MakeRasterData(info, pixels, info.minRowBytes());
     }
 
-    // Inspect the owner before TileSqliteDatabase::open() creates any tables.
+    // Check the schema before TileSqliteDatabase::open() creates any tables.
     bool prepareCacheFile(const QString& filename)
     {
-        const QByteArray format("webp-raster-primitives-v1");
         sqlite3* handle = nullptr;
         const auto rc = sqlite3_open_v2(filename.toUtf8().constData(), &handle,
             SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
         const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(handle, sqlite3_close);
         if (rc != SQLITE_OK)
             return false;
-        QByteArray stored;
-        const auto readValue = [](void* value, int, char** columns, char**) {
+        const sqlite3_callback readValue = [](void* value, int, char** columns, char**) {
             *static_cast<QByteArray*>(value) = columns[0];
             return 0;
         };
-        if (sqlite3_exec(handle, "SELECT raster_cache_format FROM info LIMIT 1",
-            readValue, &stored, nullptr) == SQLITE_OK)
-            return stored == format;
+        const auto exec = [&](const QByteArray& sql, QByteArray* value = nullptr) {
+            return sqlite3_exec(handle, sql.constData(), value ? readValue : nullptr, value, nullptr) == SQLITE_OK;
+        };
 
-        QByteArray hasSchema;
-        if (sqlite3_exec(handle, "SELECT 1 FROM sqlite_master LIMIT 1", readValue, &hasSchema, nullptr) != SQLITE_OK
-            || !hasSchema.isEmpty())
+        // Closing this connection rolls back the transaction on any setup failure.
+        if (!exec("BEGIN IMMEDIATE"))
             return false;
-        // Publish ownership atomically before creating the tile schema. An interrupted setup can retry.
-        const auto create = "CREATE TABLE info AS SELECT '" + format + "' AS raster_cache_format";
-        return sqlite3_exec(handle, create.constData(), nullptr, nullptr, nullptr) == SQLITE_OK;
+        QByteArray hasSchema;
+        if (!exec("SELECT 1 FROM sqlite_master LIMIT 1", &hasSchema)
+            || (!hasSchema.isEmpty() && !exec("SELECT id, size, added FROM raster_tile_size LIMIT 0")))
+            return false;
+
+        if (!exec("CREATE TABLE IF NOT EXISTS info(raster_cache_version TEXT)")
+            || (!exec("SELECT raster_cache_version FROM info LIMIT 0")
+                && !exec("ALTER TABLE info ADD COLUMN raster_cache_version TEXT")))
+            return false;
+
+        // The info table holds one metadata row. Only a new or changed version should reset the cache.
+        const char setVersion[] =
+            "INSERT INTO info(rowid, raster_cache_version) VALUES(COALESCE((SELECT rowid FROM info LIMIT 1), 1), ?1) "
+            "ON CONFLICT(rowid) DO UPDATE SET raster_cache_version=excluded.raster_cache_version "
+            "WHERE raster_cache_version IS NOT excluded.raster_cache_version";
+        sqlite3_stmt* statement = nullptr;
+        if (sqlite3_prepare_v2(handle, setVersion, -1, &statement, nullptr) != SQLITE_OK)
+            return false;
+        const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> update(statement, sqlite3_finalize);
+        if (sqlite3_bind_text(update.get(), 1, OSMAND_RASTER_CACHE_VERSION, -1, SQLITE_STATIC) != SQLITE_OK
+            || sqlite3_step(update.get()) != SQLITE_DONE)
+            return false;
+        if (sqlite3_changes(handle) && !exec("DROP TABLE IF EXISTS tiles; DROP TABLE IF EXISTS raster_tile_size"))
+            return false;
+
+        // Create the accounting table before commit so an interrupted setup is recognizable on retry.
+        return exec(OsmAnd::TileSqliteDatabase_P::CreateRasterSizeTable) && exec("COMMIT");
     }
 
 }
@@ -499,8 +513,7 @@ OsmAnd::MapRasterLayerCache::MapRasterLayerCache(
     meta.setTileNumbering(QStringLiteral("OSM"));
     meta.setSpecificated(QStringLiteral("yes"));
     meta.setTileSize(_tileSize);
-    if (!_database.storeMeta(meta) || !_database.enableTileTimeSupport()
-        || !_database.enableTileTimestampSupport() || !_database.enableRasterTileSupport()
+    if (!_database.storeMeta(meta) || !_database.enableTileTimeSupport() || !_database.enableRasterTileSupport()
         || !_database.trimToSize(_maxBytes - _maxBytes / 10, (_maxBytes / 10) * 6))
         _database.close(false, false);
 }
@@ -546,9 +559,9 @@ QByteArray OsmAnd::MapRasterLayerCache::key(const IMapTiledDataProvider::Request
     QByteArray bytes;
     QDataStream stream(&bytes, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_5_0);
-    stream << Version << _environmentKey << quint32(_tileSize) << qint32(_mode) << qint32(_obfProvider->mode)
-        << _fillBackground << request.tileId.x << request.tileId.y << qint32(request.zoom)
-        << qint32(detailZoom(request)) << _environment->displayDensityFactor
+    stream << _environmentKey << quint32(_tileSize)
+        << qint32(_mode) << qint32(_obfProvider->mode) << _fillBackground << request.tileId.x << request.tileId.y
+        << qint32(request.zoom) << qint32(detailZoom(request)) << _environment->displayDensityFactor
         << _environment->mapScaleFactor << _environment->symbolsScaleFactor
         << _environment->getLocaleLanguageId() << qint32(_environment->getLanguagePreference());
     auto disabled = _environment->disabledAttributes.values();
@@ -623,27 +636,16 @@ bool OsmAnd::MapRasterLayerCache::readPayload(const IMapTiledDataProvider::Reque
     if (cacheKey.size() != 40 || !isOpened())
         return false;
     QByteArray bytes;
-    int64_t lastAccess = 0;
     {
         QReadLocker lock(_databaseLock.get());
         if (!isCurrentKey(cacheKey))
             return false;
         if (!_database.retrieveRasterPayload(request.tileId, request.zoom, specification(cacheKey), payload,
-            ZoomLevel(detailZoom(request)), cacheKey.left(32), MaxRecordSize - 32, bytes, lastAccess))
+            ZoomLevel(detailZoom(request)), cacheKey.left(32), OSMAND_RASTER_CACHE_MAX_RECORD_SIZE - 32,
+            bytes))
             return false;
     }
-    if (!decode(bytes) || cacheKey != key(request))
-        return false;
-
-    // Refresh recency at most once per minute for this tile.
-    const auto now = QDateTime::currentMSecsSinceEpoch();
-    if (lastAccess <= now - 60000)
-    {
-        QWriteLocker lock(_databaseLock.get());
-        if (isCurrentKey(cacheKey))
-            _database.updateTileTimestamp(request.tileId, request.zoom, specification(cacheKey), now);
-    }
-    return true;
+    return decode(bytes) && cacheKey == key(request);
 }
 
 bool OsmAnd::MapRasterLayerCache::readImage(const IMapTiledDataProvider::Request& request,
@@ -679,7 +681,7 @@ bool OsmAnd::MapRasterLayerCache::readPrimitives(const IMapTiledDataProvider::Re
 
 void OsmAnd::MapRasterLayerCache::write(const IMapTiledDataProvider::Request& request,
     const QByteArray& cacheKey, const sk_sp<SkImage>& image,
-    const std::shared_ptr<const MapPrimitivesProvider::Data>& data)
+    const std::shared_ptr<const MapPrimitivesProvider::Data>& data, int64_t generationMs)
 {
     QReadLocker admission(&_writeAdmissionLock);
     if (_suspended || OSMAND_RASTER_CACHE_WRITE_THREADS <= 0)
@@ -687,18 +689,19 @@ void OsmAnd::MapRasterLayerCache::write(const IMapTiledDataProvider::Request& re
 
     // A busy pool skips this tile. Rendering can continue as soon as submission returns.
     _writePool.tryStart(
-        [this, tileId = request.tileId, zoom = request.zoom, detail = request.detailedZoom, cacheKey, image, data] {
+        [this, tileId = request.tileId, zoom = request.zoom, detail = request.detailedZoom, cacheKey, image, data,
+            generationMs] {
             IMapTiledDataProvider::Request tile;
             tile.tileId = tileId;
             tile.zoom = zoom;
             tile.detailedZoom = detail;
-            writeNow(tile, cacheKey, image, data);
+            writeNow(tile, cacheKey, image, data, generationMs);
         });
 }
 
 void OsmAnd::MapRasterLayerCache::writeNow(const IMapTiledDataProvider::Request& request,
     const QByteArray& cacheKey, const sk_sp<SkImage>& image,
-    const std::shared_ptr<const MapPrimitivesProvider::Data>& data)
+    const std::shared_ptr<const MapPrimitivesProvider::Data>& data, int64_t generationMs)
 {
     if (cacheKey.size() != 40 || !image || !data || image->width() != int(_tileSize)
         || image->height() != int(_tileSize) || cacheKey != key(request))
@@ -709,13 +712,15 @@ void OsmAnd::MapRasterLayerCache::writeNow(const IMapTiledDataProvider::Request&
     raster.primitives = MapPrimitivesCache::serialize(*data);
     raster.detailedZoom = ZoomLevel(detailZoom(request));
     raster.cacheKey = cacheKey.left(32);
+    const auto staticWeight = (ZoomWeights[request.zoom] & (1ll << 40) - 1)
+        + (generationMs & 0xfffff) * qBound(0, OSMAND_RASTER_CACHE_GEN_MS_WEIGHT, 1048576);
     if (raster.primitives.isEmpty())
         return;
     const auto encoded = encodeWebp(image);
     if (!encoded || encoded->isEmpty())
         return;
     const auto size = quint64(encoded->size()) + raster.primitives.size() + raster.cacheKey.size();
-    if (size > MaxRecordSize || size > _maxBytes / 4 || cacheKey != key(request))
+    if (size > OSMAND_RASTER_CACHE_MAX_RECORD_SIZE || size > _maxBytes / 4 || cacheKey != key(request))
         return;
 
     // Encoding runs concurrently. Serialize the commit against cache invalidation.
@@ -724,7 +729,7 @@ void OsmAnd::MapRasterLayerCache::writeNow(const IMapTiledDataProvider::Request&
         return;
     if (_database.storeTileData(request.tileId, request.zoom, specification(cacheKey),
         QByteArray::fromRawData(static_cast<const char*>(encoded->data()), int(encoded->size())),
-        created, created, 0, 0, &raster, false))
+        created, 0, 0, 0, &raster, false, staticWeight))
     {
         _database.trimToSize(_maxBytes - _maxBytes / 10, (_maxBytes / 10) * 6, _maxBytes / 10);
     }

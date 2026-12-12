@@ -1,6 +1,8 @@
 #include "MapPrimitivesProvider_P.h"
 #include "MapPrimitivesProvider.h"
 
+#include <QElapsedTimer>
+
 #include "IMapObjectsProvider.h"
 #include "Stopwatch.h"
 #include "SimpleQueryController.h"
@@ -248,6 +250,7 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
     tileEntry->detailedZoom = detailedZoom;
     std::shared_ptr<IMapObjectsProvider::Data> dataTile;
     std::shared_ptr<MapPrimitiviser::PrimitivisedObjects> primitivisedObjects;
+    QElapsedTimer primitivesTimer;
     if (useSymbolsCache)
     {
         if (!rasterCache || rasterCacheKey.isEmpty()
@@ -263,6 +266,8 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
     {
         // Obtain map objects data tile
         std::shared_ptr<Metric> submetric;
+        if (!rasterCacheKey.isEmpty())
+            primitivesTimer.start();
         owner->mapObjectsProvider->obtainTiledMapObjects(
             request,
             dataTile,
@@ -383,6 +388,8 @@ bool OsmAnd::MapPrimitivesProvider_P::loadPrimitives(
         new RetainableCacheMetadata(tileEntry, dataTile->retainableCacheMetadata)));
     newTiledData->rasterCache = rasterCache;
     newTiledData->rasterCacheKey = rasterCacheKey;
+    if (primitivesTimer.isValid())
+        newTiledData->primitivesGenerationMs = primitivesTimer.elapsed();
 
     // Publish new tile
     outTiledPrimitives = newTiledData;

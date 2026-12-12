@@ -29,6 +29,10 @@ namespace OsmAnd
         typedef TileSqliteDatabase::Meta Meta;
         typedef TileSqliteDatabase::RasterTileData RasterTileData;
 
+        static constexpr char CreateRasterSizeTable[] =
+            "CREATE TABLE IF NOT EXISTS raster_tile_size ("
+            "id INTEGER PRIMARY KEY CHECK(id=1), size INTEGER NOT NULL, added INTEGER NOT NULL)";
+
     private:
         mutable QReadWriteLock _lock;
         std::shared_ptr<sqlite3> _database;
@@ -141,7 +145,7 @@ namespace OsmAnd
             QByteArray& outData, int64_t* pOutTime = nullptr, int64_t* pOutTimestamp = nullptr) const;
         bool retrieveRasterPayload(TileId tileId, ZoomLevel zoom, int64_t specification,
             TileSqliteDatabase::RasterPayload payload, ZoomLevel detailedZoom, const QByteArray& cacheKey,
-            int maxBytes, QByteArray& outData, int64_t& outTimestamp) const;
+            int maxBytes, QByteArray& outData);
         bool obtainTileData(TileId tileId, ZoomLevel zoom, void* outData, int64_t* pOutTime = nullptr) const;
         bool obtainTileData(TileId tileId, ZoomLevel zoom, void* outData, float& minValue, float& maxValue) const;
         bool obtainTileData(TileId tileId, ZoomLevel zoom, int64_t specification,
@@ -149,7 +153,7 @@ namespace OsmAnd
         bool storeTileData(TileId tileId, ZoomLevel zoom, const QByteArray& data, int64_t time = 0);
         bool storeTileData(TileId tileId, ZoomLevel zoom, int64_t specification, const QByteArray& data,
             int64_t time = 0, int64_t timestamp = 0, float minValue = 0, float maxValue = 0,
-            const RasterTileData* pRasterData = nullptr, bool updateTileBounds = true);
+            const RasterTileData* pRasterData = nullptr, bool updateTileBounds = true, int64_t staticWeight = 0);
         bool updateTileTimestamp(TileId tileId, ZoomLevel zoom, int64_t specification, int64_t timestamp);
         bool updateTileDataFrom(const QString& dbFilePath, const QString* specName = nullptr);
         bool removeTileData(TileId tileId, ZoomLevel zoom, int64_t specification = 0);
