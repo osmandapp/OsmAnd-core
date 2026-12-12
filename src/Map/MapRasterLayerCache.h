@@ -27,7 +27,7 @@ namespace OsmAnd
 
         static constexpr int64_t ZoomWeights[ZoomLevelsCount] = {
             0, 0, 0, 0, 0, 0, 0, 0, // zoom 0-7
-            0, 1, 2, 3, 4, 5, 6, 7, // zoom 8-15
+            0, 2, 2, 2, 3, 2, 2, 0, // zoom 8-15
             0, 0, 0, 0, 0, 0, 0, 0, // zoom 16-23
             0, 0, 0, 0, 0, 0, 0, 0, // zoom 24-31
         };

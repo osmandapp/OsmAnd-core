@@ -36,6 +36,7 @@ namespace OsmAnd
         private:
             std::weak_ptr<MapRasterLayerCache> rasterCache;
             QByteArray rasterCacheKey;
+            int64_t primitivesGenerationMs = 0;
 
             friend class MapPrimitivesProvider_P;
             friend class MapRasterLayerProvider_Software_P;
