@@ -453,1025 +453,956 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
     }
     if (!outRasterLayerTileProgram.id.isValid())
     {
-        auto vertexShader = QStringLiteral(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT vec2 in_vs_vertexTexCoords;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "%UnrolledPerRasterLayerTexCoordsDeclarationCode%                                                                   ""\n"
-            "PARAM_OUTPUT highp float v2f_metersPerUnit;                                                                        ""\n"
-            "PARAM_OUTPUT highp float v2f_colorIntensity;                                                                       ""\n"
-            "PARAM_OUTPUT highp vec4 v2f_shadowPosition;                                                                        ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            "    PARAM_OUTPUT float v2f_mipmapLOD;                                                                              ""\n"
-            "#endif // TEXTURE_LOD_SUPPORTED                                                                                    ""\n");
-        const auto& hillshadeInVertexShader_1 = QStringLiteral(
-            "PARAM_FLAT_OUTPUT highp vec2 v2f_hsTL;                                                                             ""\n"
-            "PARAM_FLAT_OUTPUT highp vec2 v2f_hsTR;                                                                             ""\n"
-            "PARAM_FLAT_OUTPUT highp vec2 v2f_hsBL;                                                                             ""\n"
-            "PARAM_FLAT_OUTPUT highp vec2 v2f_hsBR;                                                                             ""\n"
-            "PARAM_FLAT_OUTPUT highp vec2 v2f_hsCoordsDir;                                                                      ""\n"
-            "PARAM_OUTPUT highp vec2 v2f_hsCoords;                                                                              ""\n");
-        const auto& gridsInVertexShader_1 = QStringLiteral(
-            "PARAM_OUTPUT highp vec4 v2f_primaryLocation;                                                                       ""\n"
-            "PARAM_OUTPUT highp vec4 v2f_secondaryLocation;                                                                     ""\n");
-        vertexShader.append(QStringLiteral(
-            "%HillshadeInVertexShader_1%                                                                                        ""\n"
-            "%GridsInVertexShader_1%                                                                                            ""\n"
-            "PARAM_OUTPUT highp vec3 v2f_position;                                                                              ""\n"
-            "PARAM_OUTPUT highp vec3 v2f_normal;                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mDirectSunlightProjection;                                                                   ""\n"
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform mat3 param_vs_mGlobeRotation;                                                                              ""\n"
-            "uniform vec2 param_vs_targetInTilePosN;                                                                            ""\n"
-            "uniform vec3 param_vs_objectSizes;                                                                                 ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            "    uniform float param_vs_distanceFromCameraToTarget;                                                             ""\n"
-            "    uniform float param_vs_cameraElevationAngleN;                                                                  ""\n"
-            "    uniform vec2 param_vs_groundCameraPosition;                                                                    ""\n"
-            "    uniform float param_vs_scaleToRetainProjectedSize;                                                             ""\n"
-            "#endif // TEXTURE_LOD_SUPPORTED                                                                                    ""\n"
-            "uniform highp vec4 param_vs_elevationLayerTexelSize;                                                               ""\n"));
-        const auto& gridsInVertexShader_2 = QStringLiteral(
-            "uniform vec4 param_vs_primaryGridAxisX;                                                                            ""\n"
-            "uniform vec4 param_vs_primaryGridAxisY;                                                                            ""\n"
-            "uniform vec4 param_vs_primaryGridRefLonLat;                                                                        ""\n"
-            "uniform vec4 param_vs_primaryGridBounds;                                                                           ""\n"
-            "uniform vec4 param_vs_primaryGridConstants;                                                                        ""\n"
-            "uniform vec4 param_vs_primaryGridParams;                                                                           ""\n"
-            "uniform vec4 param_vs_primaryGridExtraParams;                                                                      ""\n"
-            "uniform vec4 param_vs_primaryGridHelmertTranslations;                                                              ""\n"
-            "uniform vec4 param_vs_primaryGridHelmertRotations;                                                                 ""\n"
-            "uniform vec4 param_vs_secondaryGridAxisX;                                                                          ""\n"
-            "uniform vec4 param_vs_secondaryGridAxisY;                                                                          ""\n"
-            "uniform vec4 param_vs_secondaryGridRefLonLat;                                                                      ""\n"
-            "uniform vec4 param_vs_secondaryGridBounds;                                                                         ""\n"
-            "uniform vec4 param_vs_secondaryGridConstants;                                                                      ""\n"
-            "uniform vec4 param_vs_secondaryGridParams;                                                                         ""\n"
-            "uniform vec4 param_vs_secondaryGridExtraParams;                                                                    ""\n"
-            "uniform vec4 param_vs_secondaryGridHelmertTranslations;                                                            ""\n"
-            "uniform vec4 param_vs_secondaryGridHelmertRotations;                                                               ""\n"
-            "uniform vec4 param_vs_primaryGridTileTop;                                                                          ""\n"
-            "uniform vec4 param_vs_primaryGridTileBot;                                                                          ""\n"
-            "uniform vec4 param_vs_secondaryGridTileTop;                                                                        ""\n"
-            "uniform vec4 param_vs_secondaryGridTileBot;                                                                        ""\n");
-        vertexShader.append(QStringLiteral(
-            "%GridsInVertexShader_2%                                                                                            ""\n"
-            "uniform ivec4 param_vs_tileCoords31;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileTL;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileTR;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileBL;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileBR;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileTLnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileTRnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileBLnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileBRnv;                                                                               ""\n"
-            "uniform vec2 param_vs_tileCoordsOffset;                                                                            ""\n"
-            "uniform vec4 param_vs_elevation_scale;                                                                             ""\n"
-            "uniform highp sampler2D param_vs_elevation_dataSampler;                                                            ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-layer-in-tile data
-            "struct VsRasterLayerTile                                                                                           ""\n"
-            "{                                                                                                                  ""\n"
-            "    highp vec4 txOffsetAndScale;                                                                                   ""\n"
-            "};                                                                                                                 ""\n"
-            "%UnrolledPerRasterLayerParamsDeclarationCode%                                                                      ""\n"
-            "uniform VsRasterLayerTile param_vs_elevationLayer;                                                                 ""\n"
-            "uniform highp vec4 param_vs_elevationLayerDataPlace;                                                               ""\n"
-            "                                                                                                                   ""\n"
-            "float interpolatedHeight(in vec2 inTexCoords)                                                                      ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 heixelSize = param_vs_elevationLayerDataPlace.zw * 2.0;                                                   ""\n"
-            "    vec2 texCoords = (inTexCoords - param_vs_elevationLayerDataPlace.zw) / heixelSize;                             ""\n"
-            "    vec2 pixOffset = fract(texCoords);                                                                             ""\n"
-            "    texCoords = floor(texCoords) * heixelSize + param_vs_elevationLayerDataPlace.zw;                               ""\n"
-            "    vec2 minCoords = param_vs_elevationLayerDataPlace.xy - heixelSize;                                             ""\n"
-            "    vec2 maxCoords = minCoords + heixelSize * (%HeixelsPerTileSide%.0 + 2.0);                                      ""\n"
-            "    float blHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.x += heixelSize.x;                                                                                   ""\n"
-            "    float brHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.y += heixelSize.y;                                                                                   ""\n"
-            "    float trHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.x -= heixelSize.x;                                                                                   ""\n"
-            "    float tlHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    float avbPixel = mix(blHeixel, brHeixel, pixOffset.x);                                                         ""\n"
-            "    float avtPixel = mix(tlHeixel, trHeixel, pixOffset.x);                                                         ""\n"
-            "    return mix(avbPixel, avtPixel, pixOffset.y);                                                                   ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "float averageHeight(in mat4 h, in int x, in int y)                                                                 ""\n"
-            "{                                                                                                                  ""\n"
-            "    int l = max(x - 1, 0);                                                                                         ""\n"
-            "    int r = x + 1;                                                                                                 ""\n"
-            "    int u = max(y - 1, 0);                                                                                         ""\n"
-            "    int d = y + 1;                                                                                                 ""\n"
-            "    float e = h[x][y];                                                                                             ""\n"
-            "    e += (h[l][y] + h[r][y] + h[x][u] + h[x][d]) / 2.0 + (h[l][u] + h[r][u] + h[l][d] + h[r][d]) / 4.0;            ""\n"
-            "    return e / 4.0;                                                                                                ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "float extraUpToSphere(in float tileSize, in vec2 posN, in vec3 nTL, in vec3 nTR, in vec3 nBL, in vec3 nBR)         ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 dF = (1.0 - posN) / 2.0;                                                                                  ""\n"
-            "    vec2 xE = tan(acos(min(vec2(dot(nTL, nTR), dot(nBL, nBR)), 1.0)) * dF.x) * posN.x;                             ""\n"
-            "    vec2 yE = tan(acos(min(vec2(dot(nTL, nBL), dot(nTR, nBR)), 1.0)) * dF.y) * posN.y;                             ""\n"
-            "    return (mix(xE.x, xE.y, posN.y) + mix(yE.x, yE.y, posN.x)) * tileSize * 0.5;                                   ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void calculateTextureCoordinates(in VsRasterLayerTile tileLayer, out vec2 outTexCoords)                            ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 texCoords = in_vs_vertexTexCoords;                                                                        ""\n"
-            "    texCoords = texCoords * tileLayer.txOffsetAndScale.zw + tileLayer.txOffsetAndScale.xy;                         ""\n"
-            "    outTexCoords = texCoords;                                                                                      ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "vec2 toEllipsoid(in vec2 lonlat, in vec2 semiMajorAxisInvFlat, in vec4 t, in vec4 r)                               ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 res = lonlat;                                                                                             ""\n"
-            "    if (t.w > 1.0)                                                                                                 ""\n"
-            "    {                                                                                                              ""\n"
-            "        vec2 sncslat = vec2(sin(lonlat.y), cos(lonlat.y));                                                         ""\n"
-            "        float wgse2 = 0.006694379990141316461;                                                                     ""\n"
-            "        float wgsn = 6378.137 / sqrt(1.0 - wgse2 * sncslat.x * sncslat.x);                                         ""\n"
-            "        vec3 w = vec3(sncslat.y * cos(lonlat.x), sncslat.y * sin(lonlat.x), (1.0 - wgse2) * sncslat.x) * wgsn;     ""\n"
-            "        vec3 tgt = vec3(dot(w, vec3(1.0, -r.z, r.y)), dot(w, vec3(r.z, 1.0, -r.x)), dot(w, vec3(-r.y, r.x, 1.0))); ""\n"
-            "        tgt *= r.w;                                                                                                ""\n"
-            "        tgt += t.xyz;                                                                                              ""\n"
-            "        float f = 1.0 / semiMajorAxisInvFlat.y;                                                                    ""\n"
-            "        float s_min_a = semiMajorAxisInvFlat.x * (1.0 - f);                                                        ""\n"
-            "        float e2 = f * (2.0 - f);                                                                                  ""\n"
-            "        float ep2 = e2 / (1.0 - e2);                                                                               ""\n"
-            "        float p = length(tgt.xy);                                                                                  ""\n"
-            "        vec2 v = normalize(vec2(tgt.z * semiMajorAxisInvFlat.x, p * s_min_a));                                     ""\n"
-            "        v *= v * v;                                                                                                ""\n"
-            "        res = vec2(atan(tgt.y, tgt.x), atan(tgt.z + ep2 * s_min_a * v.x, p - e2 * semiMajorAxisInvFlat.x * v.y));  ""\n"
-            "    }                                                                                                              ""\n"
-            "    return res;                                                                                                    ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "vec2 getCrdTM(in vec2 lonlat, in float refLon, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)                 ""\n"
-            "{                                                                                                                  ""\n"
-            "    float sinLat = sin(lonlat.y);                                                                                  ""\n"
-            "    float t = e.x * sinLat;                                                                                        ""\n"
-            "    t = 0.5 * log((1.0 + sinLat) / (1.0 - sinLat)) - e.x * 0.5 * log((1.0 + t) / (1.0 - t));                       ""\n"
-            "    t = (exp(t) - exp(-t)) / 2.0;                                                                                  ""\n"
-            "    float xi = lonlat.x - refLon;                                                                                  ""\n"
-            "    float eta = sin(xi) / sqrt(1.0 + t * t);                                                                       ""\n"
-            "    eta = 0.5 * log((1.0 + eta) / (1.0 - eta));                                                                    ""\n"
-            "    xi = atan(t / cos(xi));                                                                                        ""\n"
-            "    float xi2 = 2.0 * xi;                                                                                          ""\n"
-            "    float eta2 = 2.0 * eta;                                                                                        ""\n"
-            "    vec3 sinXi = vec3(sin(xi2));                                                                                   ""\n"
-            "    vec3 cosXi = vec3(cos(xi2));                                                                                   ""\n"
-            "    sinXi.y = 2.0 * sinXi.x * cosXi.x;                                                                             ""\n"
-            "    cosXi.y = 2.0 * cosXi.x * cosXi.x - 1.0;                                                                       ""\n"
-            "    sinXi.z = sinXi.y * cosXi.x + cosXi.y * sinXi.x;                                                               ""\n"
-            "    cosXi.z = cosXi.y * cosXi.x - sinXi.y * sinXi.x;                                                               ""\n"
-            "    vec3 sinhEta = vec3((exp(eta2) - exp(-eta2)) / 2.0);                                                           ""\n"
-            "    vec3 coshEta = vec3(sqrt(1.0 + sinhEta * sinhEta));                                                            ""\n"
-            "    sinhEta.y = 2.0 * sinhEta.x * coshEta.x;                                                                       ""\n"
-            "    coshEta.y = 2.0 * coshEta.x * coshEta.x - 1.0;                                                                 ""\n"
-            "    sinhEta.z = sinhEta.y * coshEta.x + coshEta.y * sinhEta.x;                                                     ""\n"
-            "    coshEta.z = coshEta.y * coshEta.x + sinhEta.y * sinhEta.x;                                                     ""\n"
-            "    vec2 res = vec2(eta + dot(a.xyz, cosXi * sinhEta), xi + dot(a.xyz, sinXi * coshEta));                          ""\n"
-            "    res *= a.w * 0.01;                                                                                             ""\n"
-            "    res += semiMAxisIFlatFalEaN.zw;                                                                                ""\n"
-            "    return res;                                                                                                    ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "vec2 getCrdOS(in vec2 lonlat, in float refLon, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)                 ""\n"
-            "{                                                                                                                  ""\n"
-            "    float sinLat = sin(lonlat.y);                                                                                  ""\n"
-            "    float t = e.x * sinLat;                                                                                        ""\n"
-            "    t = e.z * pow((1.0 + sinLat) / (1.0 - sinLat) * pow((1.0 - t) / (1.0 + t), e.x), e.y);                         ""\n"
-            "    vec2 sincosChi = vec2((t - 1.0) / (t + 1.0));                                                                  ""\n"
-            "    sincosChi.y = sqrt(1.0 - sincosChi.x * sincosChi.x);                                                           ""\n"
-            "    float b = e.y * (lonlat.x - refLon);                                                                           ""\n"
-            "    vec2 sincosD = vec2(sin(b), cos(b));                                                                           ""\n"
-            "    b = 1.0 + dot(sincosChi, a.xy * vec2(1.0, sincosD.y));                                                         ""\n"
-            "    vec2 res = vec2(sincosChi.y * sincosD.x, sincosChi.x * a.y - sincosChi.y * a.x * sincosD.y);                   ""\n"
-            "    res *= a.z / b * 0.01;                                                                                         ""\n"
-            "    res += semiMAxisIFlatFalEaN.zw;                                                                                ""\n"
-            "    return res;                                                                                                    ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "vec2 getCrdHOMV2(in vec2 lonlat, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)                               ""\n"
-            "{                                                                                                                  ""\n"
-            "    float sinLat = sin(lonlat.y);                                                                                  ""\n"
-            "    float eSinLat = e.x * sinLat;                                                                                  ""\n"
-            "    float cosLat = sqrt(1.0 - sinLat * sinLat);                                                                    ""\n"
-            "    float t = pow((cosLat / (1.0 + sinLat)) * pow((1.0 + eSinLat) / (1.0 - eSinLat), e.x * 0.5), e.y);             ""\n"
-            "    vec2 q = vec2(e.z / t, t / e.z);                                                                               ""\n"
-            "    float s = 0.5 * (q.x - q.y);                                                                                   ""\n"
-            "    float d = e.y * (lonlat.x - e.w);                                                                              ""\n"
-            "    vec2 sc = vec2(sin(d), cos(d));                                                                                ""\n"
-            "    float u = max(min((-sc.x * a.y + s * a.x) / (0.5 * (q.x + q.y)), 0.9999999999), -0.9999999999);                ""\n"
-            "    vec2 raw = vec2(0.5 * log((1.0 - u) / (1.0 + u)), atan(s * a.y + sc.x * a.x, sc.y));                           ""\n"
-            "    vec2 res = vec2(raw.y * a.z + raw.x * a.w, raw.y * a.w - raw.x * a.z);                                         ""\n"
-            "    res *= 0.01;                                                                                                   ""\n"
-            "    res += semiMAxisIFlatFalEaN.zw;                                                                                ""\n"
-            "    return res;                                                                                                    ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            //   Define needed constants
-            "    const float M_PI = 3.1415926535897932384626433832795;                                                          ""\n"
-            "    const float M_PI_2 = M_PI / 2.0;                                                                               ""\n"
-            "    const float M_2PI = 2.0 * M_PI;                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            //   Calculate basic vertex coordinates
-            "    int tilePiece = param_vs_tileCoords31.z;                                                                       ""\n"
-            "    ivec2 vertexIndex = ivec2(in_vs_vertexPosition * %HeixelsPerTileSide%.0 + 0.5);                                ""\n"
-            "    ivec2 loc31 = vertexIndex * tilePiece;                                                                         ""\n"
-            "    bool overX = loc31.x - 1 + param_vs_tileCoords31.x == 2147483647;                                              ""\n"
-            "    bool overY = loc31.y - 1 + param_vs_tileCoords31.y == 2147483647;                                              ""\n"
-            "    loc31.x = overX ? 0 : loc31.x + param_vs_tileCoords31.x;                                                       ""\n"
-            "    loc31.y = overY ? 0 : loc31.y + param_vs_tileCoords31.y;                                                       ""\n"
-            "    vec2 angles = (vec2(loc31) / 65536.0 / 32768.0 - 0.5) * M_2PI;                                                 ""\n"
-            "    angles.y = M_PI_2 - atan(exp(angles.y)) * 2.0;                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            //   Pre-compute mercator meters for further (possible) grid calculations
-            "    vec2 mercMeters = vec2(overX ? 2147483647 : loc31.x, overY ? 2147483647 : loc31.y) / 65536.0 / 32768.0 - 0.5;  ""\n"
-            "                                                                                                                   ""\n"
-            //   Calculate vertex position on the globe surface
-            "    angles.y = overY ? -M_PI_2 : (loc31.y == 0 ? M_PI_2 : angles.y);                                               ""\n"
-            "    float csy = cos(angles.y);                                                                                     ""\n"
-            "    vec3 nv = param_vs_mGlobeRotation * vec3(csy * sin(angles.x), csy * cos(angles.x), -sin(angles.y));            ""\n"
-            "    vec3 cv = vec3(nv.x, nv.y - param_vs_objectSizes.y, nv.z);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            //   Scale and shift vertex to it's proper position on the plane
-            "    vec2 pv = in_vs_vertexPosition;                                                                                ""\n"
-            "    pv = (pv + param_vs_tileCoordsOffset - param_vs_targetInTilePosN) * param_vs_objectSizes.x;                    ""\n"
-            "    cv = param_vs_objectSizes.z < 0.0 ? vec3(pv.x, 0.0, pv.y) : cv;                                                ""\n"
-            "    nv = param_vs_objectSizes.z < 0.0 ? vec3(0.0, 1.0, 0.0) : normalize(nv);                                       ""\n"
-            "                                                                                                                   ""\n"
-            //   Find proper position of vertex on the tile
-            "    vec3 topVertex = mix(param_vs_globeTileTL, param_vs_globeTileTR, in_vs_vertexPosition.x);                      ""\n"
-            "    vec3 bottomVertex = mix(param_vs_globeTileBL, param_vs_globeTileBR, in_vs_vertexPosition.x);                   ""\n"
-            "    vec3 midVertex = mix(topVertex, bottomVertex, in_vs_vertexPosition.y);                                         ""\n"
-            "    vec3 topN = normalize(mix(param_vs_globeTileTLnv, param_vs_globeTileTRnv, in_vs_vertexPosition.x));            ""\n"
-            "    vec3 bottomN = normalize(mix(param_vs_globeTileBLnv, param_vs_globeTileBRnv, in_vs_vertexPosition.x));         ""\n"
-            "    vec3 midN = normalize(mix(topN, bottomN, in_vs_vertexPosition.y));                                             ""\n"
-            "    midVertex += midN * extraUpToSphere(param_vs_objectSizes.x, in_vs_vertexPosition,                              ""\n"
-            "        param_vs_globeTileTLnv, param_vs_globeTileTRnv, param_vs_globeTileBLnv, param_vs_globeTileBRnv);           ""\n"
-            "    midVertex = overY || loc31.y == 0 ? cv : midVertex;                                                            ""\n"
-            "    midN = overY || loc31.y == 0 ? nv : midN;                                                                      ""\n"
-            "    vec4 v = vec4(param_vs_objectSizes.z != 0.0 ? cv : midVertex, 1.0);                                            ""\n"
-            "    vec3 baseNormal = param_vs_objectSizes.z != 0.0 ? nv : midN;                                                   ""\n"
-            "    v2f_normal = baseNormal;                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            //   Get meters per unit, which is needed at both shader stages
-            "    v2f_metersPerUnit = mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, in_vs_vertexTexCoords.t);      ""\n"
-            "                                                                                                                   ""\n"
-            //   Disable color fade effect by default
-            "    v2f_colorIntensity = 1.0;                                                                                      ""\n"
-            "                                                                                                                   ""\n"
-            //   Process each tile layer texture coordinates (except elevation)
-            "%UnrolledPerRasterLayerTexCoordsProcessingCode%                                                                    ""\n"
-            "                                                                                                                   ""\n"));
-        const auto& hillshadeInVertexShader_2 = QStringLiteral(
-            "    v2f_hsTL = vec2(0.0);                                                                                          ""\n"
-            "    v2f_hsTR = vec2(0.0);                                                                                          ""\n"
-            "    v2f_hsBL = vec2(0.0);                                                                                          ""\n"
-            "    v2f_hsBR = vec2(0.0);                                                                                          ""\n"
-            "    v2f_hsCoordsDir = vec2(0.0);                                                                                   ""\n"
-            "    v2f_hsCoords = vec2(0.0);                                                                                      ""\n");
-        vertexShader.append(QStringLiteral(
-            "%HillshadeInVertexShader_2%                                                                                        ""\n"
-            "    if (abs(param_vs_elevation_scale.w) > 0.0)                                                                     ""\n"
-            "    {                                                                                                              ""\n"
-            // [0][0] - TL (0); [1][0] - T (1); [2][0] - TR (2)
-            // [0][1] -  L (3); [1][1] - O (4); [2][1] -  R (5)
-            // [0][2] - BL (6); [1][2] - B (7); [2][2] - BR (8)
-            "        mat4 height = mat4(0.0);                                                                                   ""\n"
-            "        vec2 elevationTexCoordsO;                                                                                  ""\n"
-            "        calculateTextureCoordinates(                                                                               ""\n"
-            "            param_vs_elevationLayer,                                                                               ""\n"
-            "            elevationTexCoordsO);                                                                                  ""\n"
-            "        height[1][1] = interpolatedHeight(elevationTexCoordsO);                                                    ""\n"
-            "                                                                                                                   ""\n"
-            "        vec2 elevationTexCoords = elevationTexCoordsO;                                                             ""\n"
-            "        elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[1][0] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        height[0][1] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[1][2] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[1][3] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        height[2][1] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        height[3][1] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords -= param_vs_elevationLayerTexelSize.xy;                                                 ""\n"
-            "        height[0][0] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[2][0] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        height[3][0] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[0][2] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[0][3] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        elevationTexCoords = elevationTexCoordsO;                                                                  ""\n"
-            "        elevationTexCoords += param_vs_elevationLayerTexelSize.xy;                                                 ""\n"
-            "        height[2][2] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords += param_vs_elevationLayerTexelSize.xy;                                                 ""\n"
-            "        height[3][3] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        height[2][3] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "        elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;                                                ""\n"
-            "        elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;                                                ""\n"
-            "        height[3][2] = interpolatedHeight(elevationTexCoords);                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "        float elevationScale = param_vs_elevation_scale.w * param_vs_elevation_scale.z;                            ""\n"
-            "        height *= elevationScale;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "        vec2 hsTL;                                                                                                 ""\n"
-            "        vec2 hsTR;                                                                                                 ""\n"
-            "        vec2 hsBL;                                                                                                 ""\n"
-            "        vec2 hsBR;                                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            "        hsTL.x = height[0][0] + height[0][1] + height[0][1] + height[0][2];                                        ""\n"
-            "        hsTL.x -= height[2][0] + height[2][1] + height[2][1] + height[2][2];                                       ""\n"
-            "        hsTL.y = height[0][2] + height[1][2] + height[1][2] + height[2][2];                                        ""\n"
-            "        hsTL.y -= height[0][0] + height[1][0] + height[1][0] + height[2][0];                                       ""\n"
-            "        hsTR.x = height[1][0] + height[1][1] + height[1][1] + height[1][2];                                        ""\n"
-            "        hsTR.x -= height[3][0] + height[3][1] + height[3][1] + height[3][2];                                       ""\n"
-            "        hsTR.y = height[1][2] + height[2][2] + height[2][2] + height[3][2];                                        ""\n"
-            "        hsTR.y -= height[1][0] + height[2][0] + height[2][0] + height[3][0];                                       ""\n"
-            "        hsBL.x = height[0][1] + height[0][2] + height[0][2] + height[0][3];                                        ""\n"
-            "        hsBL.x -= height[2][1] + height[2][2] + height[2][2] + height[2][3];                                       ""\n"
-            "        hsBL.y = height[0][3] + height[1][3] + height[1][3] + height[2][3];                                        ""\n"
-            "        hsBL.y -= height[0][1] + height[1][1] + height[1][1] + height[2][1];                                       ""\n"
-            "        hsBR.x = height[1][1] + height[1][2] + height[1][2] + height[1][3];                                        ""\n"
-            "        hsBR.x -= height[3][1] + height[3][2] + height[3][2] + height[3][3];                                       ""\n"
-            "        hsBR.y = height[1][3] + height[2][3] + height[2][3] + height[3][3];                                        ""\n"
-            "        hsBR.y -= height[1][1] + height[2][1] + height[2][1] + height[3][1];                                       ""\n"
-            "                                                                                                                   ""\n"
-            "        float nextHeixel = in_vs_vertexTexCoords.t + 1.0 / %HeixelsPerTileSide%.0;                                 ""\n"
-            "        float hf = 16.0 * param_vs_objectSizes.x / %HeixelsPerTileSide%.0;                                         ""\n"
-            "        float td = hf * v2f_metersPerUnit;                                                                         ""\n"
-            "        float bd = hf * mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, nextHeixel);                   ""\n"
-            "                                                                                                                   ""\n"
-            "        vec3 east = param_vs_objectSizes.z < 0.0 ? vec3(1.0, 0.0, 0.0)                                             ""\n"
-            "            : normalize(param_vs_mGlobeRotation * vec3(cos(angles.x), -sin(angles.x), 0.0));                       ""\n"
-            "        if (param_vs_objectSizes.z > 0.0)                                                                          ""\n"
-            "        {                                                                                                          ""\n"
-            "            vec3 e = cross(topN, bottomN);                                                                         ""\n"
-            "            if (length(e) > 0.0)                                                                                   ""\n"
-            "                east = normalize(e);                                                                               ""\n"
-            "        }                                                                                                          ""\n"
-            "        east = normalize(east - dot(east, baseNormal) * baseNormal);                                               ""\n"
-            "        vec3 south = normalize(cross(east, baseNormal));                                                           ""\n"
-            "        v2f_normal = normalize(baseNormal + (east * hsTL.x - south * hsTL.y) * (2.0 / td));                        ""\n"));
-        const auto& hillshadeInVertexShader_3 = QStringLiteral(
-            "        v2f_hsTL = atan(hsTL / td);                                                                                ""\n"
-            "        v2f_hsTR = atan(hsTR / td);                                                                                ""\n"
-            "        v2f_hsBL = atan(hsBL / bd);                                                                                ""\n"
-            "        v2f_hsBR = atan(hsBR / bd);                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            "        ivec2 bitIndex = ivec2(vertexIndex.x & 1, vertexIndex.y & 1);                                              ""\n"
-            "        v2f_hsCoordsDir.x = bitIndex.x > 0 ? -1.0 : 1.0;                                                           ""\n"
-            "        v2f_hsCoordsDir.y = bitIndex.y > 0 ? -1.0 : 1.0;                                                           ""\n"
-            "        v2f_hsCoords = vec2(bitIndex);                                                                             ""\n");
-        vertexShader.append(QStringLiteral(
-            "%HillshadeInVertexShader_3%                                                                                        ""\n"
-            "        float elev = height[1][1] / v2f_metersPerUnit;                                                             ""\n"
-            "        bool noElev = false;                                                                                       ""\n"
-            "        noElev = noElev || vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 2;                               ""\n"
-            "        noElev = noElev || vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 8;                              ""\n"
-            "        noElev = noElev || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 32;          ""\n"
-            "        noElev = noElev || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 128;        ""\n"
-            "        bool bitLower = false;                                                                                     ""\n"
-            "        bitLower = bitLower || vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 3;                           ""\n"
-            "        bitLower = bitLower || vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 12;                         ""\n"
-            "        bitLower = bitLower || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 48;      ""\n"
-            "        bitLower = bitLower || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 192;    ""\n"
-            "        bool avgHorElev = vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 1;                                ""\n"
-            "        bool avgVerElev = vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 4;                               ""\n"
-            "        avgHorElev = avgHorElev || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 16;  ""\n"
-            "        avgVerElev = avgVerElev || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 64; ""\n"
-            "        bool avgMidElev = avgHorElev && (vertexIndex.x & 1) == 0 || avgVerElev && (vertexIndex.y & 1) == 0;        ""\n"
-            "        elev = avgMidElev ? averageHeight(height, 1, 1) / v2f_metersPerUnit : elev;                                ""\n"
-            "        elev = avgHorElev && (vertexIndex.x & 1) > 0 ? (averageHeight(height, 0, 1)                                ""\n"
-            "            + averageHeight(height, 2, 1)) / 2.0 / v2f_metersPerUnit : elev;                                       ""\n"
-            "        elev = avgVerElev && (vertexIndex.y & 1) > 0 ? (averageHeight(height, 1, 0)                                ""\n"
-            "            + averageHeight(height, 1, 2)) / 2.0 / v2f_metersPerUnit : elev;                                       ""\n"
-            "        v2f_colorIntensity = noElev ? 0.0 : 1.0;                                                                   ""\n"
-            "        v.xyz += (noElev ? 0.0 : (bitLower ? elev - 0.25 : elev)) * baseNormal;                                    ""\n"
-            "    }                                                                                                              ""\n"
-            "                                                                                                                   ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            //   Calculate mipmap LOD
-            "    vec2 groundVertex = v.xz;                                                                                      ""\n"
-            "    vec2 groundCameraToVertex = groundVertex - param_vs_groundCameraPosition;                                      ""\n"
-            "    float mipmapK = log(1.0 + 10.0 * log2(1.0 + param_vs_cameraElevationAngleN));                                  ""\n"
-            "    float mipmapBaseLevelEndDistance = mipmapK * param_vs_distanceFromCameraToTarget;                              ""\n"
-            "    v2f_mipmapLOD = 1.0 + (length(groundCameraToVertex) - mipmapBaseLevelEndDistance)                              ""\n"
-            "        / (param_vs_scaleToRetainProjectedSize * param_vs_objectSizes.x);                                          ""\n"
-            "#endif // TEXTURE_LOD_SUPPORTED                                                                                    ""\n"
-            "                                                                                                                   ""\n"));
-        const auto& gridsInVertexShader_3 = QStringLiteral(            
-            //   Calculate location using selected grid projection
-            "    vec2 lonlat = mercMeters * M_2PI;                                                                              ""\n"
-            "    lonlat.y = M_PI_2 - atan(exp(lonlat.y)) * 2.0;                                                                 ""\n"
-            "    mercMeters.y = -mercMeters.y;                                                                                  ""\n"
-            "    mercMeters *= M_2PI * 63.78137;                                                                                ""\n"
-            "    vec4 primary;                                                                                                  ""\n"
-            "    vec4 secondary;                                                                                                ""\n"
-            "    vec2 zUTM = lonlat * 180.0 / M_PI;                                                                             ""\n"
-            "    zUTM = zUTM / vec2(6.0, 8.0) + vec2(31.0, 13.0);                                                               ""\n"
-            "    float refLonUTM = (floor(zUTM.x) - 31.0) * 6.0 + 3.0;                                                          ""\n"
-            "    float s = zUTM.x < 32.5 ? 31.0 : (zUTM.x < 34.5 ? 33.0 : (zUTM.x < 36.5 ? 35.0 : 37.0));                       ""\n"
-            "    if (zUTM.y >= 23.5 || zUTM.y < 3.0)                                                                            ""\n"
-            "        zUTM.y = (zUTM.y - 4.0) * 2.0;                                                                             ""\n"
-            "    else if (zUTM.y >= 22.0 && zUTM.x >= 31.0 && zUTM.x < 38.0)                                                    ""\n"
-            "    {                                                                                                              ""\n"
-            "        zUTM.y = (zUTM.y - 22.0) / 1.5 + 22.0;                                                                     ""\n"
-            "        zUTM.x = s + (zUTM.x - (zUTM.x < 32.5 ? s : s - 0.5)) / (zUTM.x >= 32.5 && zUTM.x < 36.5 ? 2.0 : 1.5);     ""\n"
-            "        refLonUTM = zUTM.x >= 37.0 ? 39.0 : (zUTM.x >= 35.0 ? 27.0 : (zUTM.x >= 33.0 ? 15.0 : 3.0));               ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (zUTM.y >= 20.0 && zUTM.y < 21.0 && zUTM.x >= 31.0 && zUTM.x < 33.0)                                   ""\n"
-            "    {                                                                                                              ""\n"
-            "        zUTM.x = zUTM.x < 31.5 ? 31.0 + (zUTM.x - 31.0) / 0.5 : 32.0 + (zUTM.x - 31.5) / 1.5;                      ""\n"
-            "        refLonUTM = zUTM.x >= 32.0 ? 9.0 : 3.0;                                                                    ""\n"
-            "    }                                                                                                              ""\n"
-            "    zUTM.y = zUTM.x < 31.0 || zUTM.x >= 38.0 || (zUTM.y >= 3.0 && zUTM.y < 20.0) ? 0.0 : zUTM.y;                   ""\n"
-            "    zUTM.y = zUTM.y >= 21.0 && zUTM.y < 22.0 ? 0.0 : zUTM.y;                                                       ""\n"
-            "    zUTM.y = zUTM.y >= 20.0 && zUTM.y < 21.0 && zUTM.x >= 33.0 ? 0.0 : zUTM.y;                                     ""\n"
-            "    zUTM -= vec2(param_vs_tileCoords31.w >> 12 & 63, param_vs_tileCoords31.w >> 18);                               ""\n"
-            "    bool isOut = zUTM.x < 0.0 || zUTM.x >= 1.0 || zUTM.y < 0.0 || zUTM.y >= 1.0;                                   ""\n"
-            "    zUTM.x = isOut ? (zUTM.x < 0.5 ? -1e38 : 1e38) : 0.0;                                                          ""\n"
-            "    zUTM.y = isOut ? (zUTM.y < 0.5 ? -1e38 : 1e38) : 0.0;                                                          ""\n"
-            "    refLonUTM *= M_PI / 180.0;                                                                                     ""\n"
-            "    vec2 pCut;                                                                                                     ""\n"
-            "    isOut = lonlat.x < param_vs_primaryGridBounds.x || lonlat.x > param_vs_primaryGridBounds.y;                    ""\n"
-            "    isOut = isOut || lonlat.y < param_vs_primaryGridBounds.z || lonlat.y > param_vs_primaryGridBounds.w;           ""\n"
-            "    pCut.x = lonlat.x < (param_vs_primaryGridBounds.x + param_vs_primaryGridBounds.y) / 2.0 ? -1e38 : 1e38;        ""\n"
-            "    pCut.y = lonlat.y < (param_vs_primaryGridBounds.z + param_vs_primaryGridBounds.w) / 2.0 ? -1e38 : 1e38;        ""\n"
-            "    pCut = param_vs_primaryGridRefLonLat.w > 0.0 ? zUTM : (isOut ? pCut : vec2(0.0));                              ""\n"
-            "    vec2 coords = toEllipsoid(lonlat, param_vs_primaryGridConstants.xy,                                            ""\n"
-            "        param_vs_primaryGridHelmertTranslations, param_vs_primaryGridHelmertRotations);                            ""\n"
-            "    vec2 crd;                                                                                                      ""\n"
-            "    if (param_vs_primaryGridHelmertTranslations.w > 3.0)                                                           ""\n"
-            "    {                                                                                                              ""\n"
-            "        crd = getCrdHOMV2(coords, param_vs_primaryGridConstants,                                                   ""\n"
-            "            param_vs_primaryGridParams, param_vs_primaryGridExtraParams);                                          ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (param_vs_primaryGridHelmertTranslations.w > 2.0)                                                      ""\n"
-            "    {                                                                                                              ""\n"
-            "        crd = getCrdOS(coords, param_vs_primaryGridRefLonLat.x, param_vs_primaryGridConstants,                     ""\n"
-            "            param_vs_primaryGridParams, param_vs_primaryGridExtraParams);                                          ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (param_vs_primaryGridHelmertTranslations.w > 0.0)                                                      ""\n"
-            "    {                                                                                                              ""\n"
-            "        vec2 r = param_vs_primaryGridRefLonLat.xy;                                                                 ""\n"
-            "        r.x = param_vs_primaryGridRefLonLat.w > 0.0 ? refLonUTM : r.x;                                             ""\n"
-            "        crd = getCrdTM(coords, r.x, param_vs_primaryGridConstants,                                                 ""\n"
-            "            param_vs_primaryGridParams, param_vs_primaryGridExtraParams);                                          ""\n"
-            "        vec2 oTM = getCrdTM(r, r.x, vec4(param_vs_primaryGridConstants.xy, 0.0, 0.0),                              ""\n"
-            "             param_vs_primaryGridParams, param_vs_primaryGridExtraParams);                                         ""\n"
-            "        crd.y -= param_vs_primaryGridRefLonLat.w > 0.0 || r.y == 0.0 ? 0.0 : oTM.y;                                ""\n"
-            "    }                                                                                                              ""\n"
-            "    else                                                                                                           ""\n"
-            "        crd = coords;                                                                                              ""\n"
-            "    vec4 axisX = vec4(lonlat.x, crd.x, mercMeters.x, 1.0);                                                         ""\n"
-            "    vec4 axisY = vec4(lonlat.y, crd.y, mercMeters.y, 1.0);                                                         ""\n"
-            "    axisX.y += param_vs_primaryGridAxisX.y != 0.0 ? pCut.x : 0.0;                                                  ""\n"
-            "    axisY.y += param_vs_primaryGridAxisY.y != 0.0 ? pCut.y : 0.0;                                                  ""\n"
-            "    primary.xy = vec2(dot(axisX, param_vs_primaryGridAxisX), dot(axisY, param_vs_primaryGridAxisY));               ""\n"
-            "    vec2 sCut;                                                                                                     ""\n"
-            "    isOut = lonlat.x < param_vs_secondaryGridBounds.x || lonlat.x > param_vs_secondaryGridBounds.y;                ""\n"
-            "    isOut = isOut || lonlat.y < param_vs_secondaryGridBounds.z || lonlat.y > param_vs_secondaryGridBounds.w;       ""\n"
-            "    sCut.x = lonlat.x < (param_vs_secondaryGridBounds.x + param_vs_secondaryGridBounds.y) / 2.0 ? -1e38 : 1e38;    ""\n"
-            "    sCut.y = lonlat.y < (param_vs_secondaryGridBounds.z + param_vs_secondaryGridBounds.w) / 2.0 ? -1e38 : 1e38;    ""\n"
-            "    sCut = param_vs_secondaryGridRefLonLat.w > 0.0 ? zUTM : (isOut ? sCut : vec2(0.0));                            ""\n"
-            "    coords = toEllipsoid(lonlat, param_vs_secondaryGridConstants.xy,                                               ""\n"
-            "        param_vs_secondaryGridHelmertTranslations, param_vs_secondaryGridHelmertRotations);                        ""\n"
-            "    if (param_vs_secondaryGridHelmertTranslations.w > 3.0)                                                         ""\n"
-            "    {                                                                                                              ""\n"
-            "        crd = getCrdHOMV2(coords, param_vs_secondaryGridConstants,                                                 ""\n"
-            "            param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);                                      ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (param_vs_secondaryGridHelmertTranslations.w > 2.0)                                                    ""\n"
-            "    {                                                                                                              ""\n"
-            "        crd = getCrdOS(coords, param_vs_secondaryGridRefLonLat.x, param_vs_secondaryGridConstants,                 ""\n"
-            "            param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);                                      ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (param_vs_secondaryGridHelmertTranslations.w > 0.0)                                                    ""\n"
-            "    {                                                                                                              ""\n"
-            "        vec2 r = param_vs_secondaryGridRefLonLat.xy;                                                               ""\n"
-            "        r.x = param_vs_secondaryGridRefLonLat.w > 0.0 ? refLonUTM : r.x;                                           ""\n"
-            "        crd = getCrdTM(coords, r.x, param_vs_secondaryGridConstants,                                               ""\n"
-            "            param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);                                      ""\n"
-            "        vec2 oTM = getCrdTM(r, r.x, vec4(param_vs_secondaryGridConstants.xy, 0.0, 0.0),                            ""\n"
-            "            param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);                                      ""\n"
-            "        crd.y -= param_vs_secondaryGridRefLonLat.w > 0.0 || r.y == 0.0 ? 0.0 : oTM.y;                              ""\n"
-            "    }                                                                                                              ""\n"
-            "    else                                                                                                           ""\n"
-            "        crd = coords;                                                                                              ""\n"
-            "    axisX = vec4(lonlat.x, crd.x, mercMeters.x, 1.0);                                                              ""\n"
-            "    axisY = vec4(lonlat.y, crd.y, mercMeters.y, 1.0);                                                              ""\n"
-            "    axisX.y += param_vs_secondaryGridAxisX.y != 0.0 ? sCut.x : 0.0;                                                ""\n"
-            "    axisY.y += param_vs_secondaryGridAxisY.y != 0.0 ? sCut.y : 0.0;                                                ""\n"
-            "    secondary.xy = vec2(dot(axisX, param_vs_secondaryGridAxisX), dot(axisY, param_vs_secondaryGridAxisY));         ""\n"
-            "    vec2 intp;                                                                                                     ""\n"
-            "    intp.x = mix(param_vs_primaryGridTileTop.x, param_vs_primaryGridTileBot.x, in_vs_vertexPosition.y);            ""\n"
-            "    intp.y = mix(param_vs_primaryGridTileTop.z, param_vs_primaryGridTileBot.z, in_vs_vertexPosition.y);            ""\n"
-            "    primary.z = mix(intp.x, intp.y, in_vs_vertexPosition.x);                                                       ""\n"
-            "    intp.x = mix(param_vs_primaryGridTileTop.y, param_vs_primaryGridTileTop.w, in_vs_vertexPosition.x);            ""\n"
-            "    intp.y = mix(param_vs_primaryGridTileBot.y, param_vs_primaryGridTileBot.w, in_vs_vertexPosition.x);            ""\n"
-            "    primary.w = mix(intp.x, intp.y, in_vs_vertexPosition.y);                                                       ""\n"
-            "    intp.x = mix(param_vs_secondaryGridTileTop.x, param_vs_secondaryGridTileBot.x, in_vs_vertexPosition.y);        ""\n"
-            "    intp.y = mix(param_vs_secondaryGridTileTop.z, param_vs_secondaryGridTileBot.z, in_vs_vertexPosition.y);        ""\n"
-            "    secondary.z = mix(intp.x, intp.y, in_vs_vertexPosition.x);                                                     ""\n"
-            "    intp.x = mix(param_vs_secondaryGridTileTop.y, param_vs_secondaryGridTileTop.w, in_vs_vertexPosition.x);        ""\n"
-            "    intp.y = mix(param_vs_secondaryGridTileBot.y, param_vs_secondaryGridTileBot.w, in_vs_vertexPosition.x);        ""\n"
-            "    secondary.w = mix(intp.x, intp.y, in_vs_vertexPosition.y);                                                     ""\n"
-            "    primary.zw += param_vs_primaryGridAxisX.y != 0.0 ? pCut : vec2(0.0);                                           ""\n"
-            "    secondary.zw += param_vs_secondaryGridAxisX.y != 0.0 ? sCut : vec2(0.0);                                       ""\n"
-            "    int gridConf = param_vs_tileCoords31.w >> 8;                                                                   ""\n"
-            "    if ((gridConf & 3) == 0)                                                                                       ""\n"
-            "        primary.xy = vec2(1e38);                                                                                   ""\n"
-            "    else if ((gridConf & 3) == 1)                                                                                  ""\n"
-            "        primary.zw = primary.xy;                                                                                   ""\n"
-            "    else if ((gridConf & 3) == 3)                                                                                  ""\n"
-            "        primary.xy = primary.zw;                                                                                   ""\n"
-            "    if ((gridConf & 12) == 0)                                                                                      ""\n"
-            "        secondary.xy = vec2(1e38);                                                                                 ""\n"
-            "    else if ((gridConf & 12) == 4)                                                                                 ""\n"
-            "        secondary.zw = secondary.xy;                                                                               ""\n"
-            "    else if ((gridConf & 12) == 12)                                                                                ""\n"
-            "        secondary.xy = secondary.zw;                                                                               ""\n"
-            "                                                                                                                   ""\n"
-            //   Finally output processed modified vertex
-            "    v2f_primaryLocation = primary;                                                                                 ""\n"
-            "    v2f_secondaryLocation = secondary;                                                                             ""\n");
-        vertexShader.append(QStringLiteral(
-            "%GridsInVertexShader_3%                                                                                            ""\n"
-            "    v2f_position = v.xyz;                                                                                          ""\n"
-            "    v2f_shadowPosition = param_vs_mDirectSunlightProjection * v;                                                   ""\n"
-            "    v2f_shadowPosition.y *= param_vs_resultScale.y;                                                                ""\n"
-            "    v = param_vs_mPerspectiveProjectionView * v;                                                                   ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n"));
-        const auto& vertexShader_perRasterLayerTexCoordsDeclaration = QString::fromLatin1(
-            "PARAM_OUTPUT highp vec2 v2f_texCoordsPerLayer_%rasterLayerIndex%;                                                  ""\n");
-        const auto& vertexShader_perRasterLayerParamsDeclaration = QString::fromLatin1(
-            "uniform VsRasterLayerTile param_vs_rasterTileLayer_%rasterLayerIndex%;                                             ""\n");
-        const auto& vertexShader_perRasterLayerTexCoordsProcessing = QString::fromLatin1(
-            "    calculateTextureCoordinates(                                                                                   ""\n"
-            "        param_vs_rasterTileLayer_%rasterLayerIndex%,                                                               ""\n"
-            "        v2f_texCoordsPerLayer_%rasterLayerIndex%);                                                                 ""\n"
-            "                                                                                                                   ""\n");
-        auto fragmentShader = QStringLiteral(
-            // Input data
-            "%UnrolledPerRasterLayerTexCoordsDeclarationCode%                                                                   ""\n"
-            "PARAM_INPUT highp float v2f_metersPerUnit;                                                                         ""\n"
-            "PARAM_INPUT highp float v2f_colorIntensity;                                                                        ""\n"
-            "PARAM_INPUT highp vec4 v2f_shadowPosition;                                                                         ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            "    PARAM_INPUT highp float v2f_mipmapLOD;                                                                         ""\n"
-            "#endif // TEXTURE_LOD_SUPPORTED                                                                                    ""\n");
-        const auto& hillshadeInFragmentShader_1 = QStringLiteral(
-            "PARAM_FLAT_INPUT highp vec2 v2f_hsTL;                                                                              ""\n"
-            "PARAM_FLAT_INPUT highp vec2 v2f_hsTR;                                                                              ""\n"
-            "PARAM_FLAT_INPUT highp vec2 v2f_hsBL;                                                                              ""\n"
-            "PARAM_FLAT_INPUT highp vec2 v2f_hsBR;                                                                              ""\n"
-            "PARAM_FLAT_INPUT highp vec2 v2f_hsCoordsDir;                                                                       ""\n"
-            "PARAM_INPUT highp vec2 v2f_hsCoords;                                                                               ""\n"
-            "uniform float param_fs_elevation_scale;                                                                            ""\n");
-        const auto& gridsInFragmentShader_1 = QStringLiteral(
-            "PARAM_INPUT highp vec4 v2f_primaryLocation;                                                                        ""\n"
-            "PARAM_INPUT highp vec4 v2f_secondaryLocation;                                                                      ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%HillshadeInFragmentShader_1%                                                                                      ""\n"
-            "%GridsInFragmentShader_1%                                                                                          ""\n"
-            "PARAM_INPUT highp vec3 v2f_position;                                                                               ""\n"
-            "PARAM_INPUT highp vec3 v2f_normal;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform lowp float param_fs_lastBatch;                                                                             ""\n"
-            "uniform lowp float param_fs_blendingEnabled;                                                                       ""\n"
-            "uniform lowp vec4 param_fs_backgroundColor;                                                                        ""\n"
-            "uniform lowp vec4 param_fs_myLocationColor;                                                                        ""\n"
-            "uniform vec4 param_fs_myLocation;                                                                                  ""\n"
-            "uniform vec4 param_fs_myDirection;                                                                                 ""\n"
-            "uniform highp ivec3 param_fs_windParticleGrid;                                                                     ""\n"
-            "uniform vec4 param_fs_hillshade;                                                                                   ""\n"));
-        const auto& gridsInFragmentShader_2 = QStringLiteral(
-            "uniform vec4 param_fs_gridParameters;                                                                              ""\n"
-            "uniform lowp vec4 param_fs_primaryGridColor;                                                                       ""\n"
-            "uniform lowp vec4 param_fs_secondaryGridColor;                                                                     ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%GridsInFragmentShader_2%                                                                                          ""\n"
-            "uniform vec4 param_fs_worldCameraPosition;                                                                         ""\n"
-            "uniform vec4 param_fs_mistConfiguration;                                                                           ""\n"
-            "uniform vec4 param_fs_mistColor;                                                                                   ""\n"
-            "uniform highp sampler2DShadow param_fs_shadowmap;                                                                  ""\n"
-            "uniform vec3 param_fs_shadowmapParameters;                                                                         ""\n"
-            "uniform lowp float param_fs_showShadows;                                                                           ""\n"
-            // Parameters: per-layer data
-            "struct FsRasterLayerTile                                                                                           ""\n"
-            "{                                                                                                                  ""\n"
-            "    highp vec4 transitionPhase;                                                                                    ""\n"
-            "    highp vec4 texOffsetAndScale;                                                                                  ""\n"
-            "    highp float texelSize;                                                                                         ""\n"
-            "    lowp float isPremultipliedAlpha;                                                                               ""\n"
-            "    lowp float opacityFactor;                                                                                      ""\n"
-            "    lowp sampler2D sampler;                                                                                        ""\n"
-            "};                                                                                                                 ""\n"
-            "%UnrolledPerRasterLayerParamsDeclarationCode%                                                                      ""\n"
-            "                                                                                                                   ""\n"
-            "void addExtraAlpha(inout lowp vec4 color, in lowp float alpha, in lowp float isPremultipliedAlpha)                 ""\n"
-            "{                                                                                                                  ""\n"
-            "    lowp float colorAlpha = 1.0 - isPremultipliedAlpha + isPremultipliedAlpha * alpha;                             ""\n"
-            "    color *= vec4(colorAlpha, colorAlpha, colorAlpha, alpha);                                                      ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void mixColors(inout lowp vec4 destColor, in lowp vec4 srcColor)                                                   ""\n"
-            "{                                                                                                                  ""\n"
-            "    destColor = destColor * (1.0 - srcColor.a) + srcColor * vec4(srcColor.a, srcColor.a, srcColor.a, 1.0);         ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void mixColors(inout lowp vec4 destColor, in lowp vec4 srcColor, in lowp float isPremultipliedAlpha)               ""\n"
-            "{                                                                                                                  ""\n"
-            "    lowp float srcColorMultiplier =                                                                                ""\n"
-            "        isPremultipliedAlpha + (1.0 - isPremultipliedAlpha) * srcColor.a;                                          ""\n"
-            "    destColor *= 1.0 - srcColor.a;                                                                                 ""\n"
-            "    destColor += srcColor * vec4(srcColorMultiplier, srcColorMultiplier,  srcColorMultiplier, 1.0);                ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "float getRandPixel(in vec2 pixCoords, in uint seed)                                                                ""\n"
-            "{                                                                                                                  ""\n"
-            // Resolve the source cell to its owning tile, including wraparound at the edge of the world.
-            "    ivec2 cell = ivec2(floor(pixCoords));                                                                          ""\n"
-            "    int cellsPerTile = param_fs_windParticleGrid.z;                                                                ""\n"
-            "    ivec2 tileOffset = ivec2(floor(vec2(cell) / float(cellsPerTile)));                                             ""\n"
-            "    uint packedTile = uint(param_fs_windParticleGrid.x);                                                           ""\n"
-            "    uvec2 tile = uvec2(packedTile & 0xffu, packedTile >> 8u);                                                      ""\n"
-            "    tile = (tile + uvec2(tileOffset)) & uint(param_fs_windParticleGrid.y);                                         ""\n"
-            "    uvec2 worldCell = tile * uint(cellsPerTile) + uvec2(cell - tileOffset * cellsPerTile);                         ""\n"
-            // Mix the map cell and animation seed, then select 2% of cells for particles.
-            "    uint hash = worldCell.x * 0x9e3779b9u + worldCell.y + seed * 0x85ebca6bu;                                      ""\n"
-            "    hash = (hash ^ (hash >> 16u)) * 0x85ebca6bu;                                                                   ""\n"
-            "    hash = (hash ^ (hash >> 13u)) * 0xc2b2ae35u;                                                                   ""\n"
-            "    return (hash ^ (hash >> 16u)) < 85899346u ? 1.0 : 0.0;                                                         ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void getParticleColor(in vec2 coords, in vec2 windVector, in uint seed, out lowp vec4 color)                       ""\n"
-            "{                                                                                                                  ""\n"
-            "    float windMagnitude = length(windVector);                                                                      ""\n"
-            "    vec2 shift = windMagnitude >= 0.5 ? windVector / windMagnitude : vec2(0.0);                                    ""\n"
-            "    vec2 center = coords + shift;                                                                                  ""\n"
-            "    float nextPixel = 0.5 * getRandPixel(center, seed);                                                            ""\n"
-            "    float prevPixel = getRandPixel(coords - shift, seed);                                                          ""\n"
-            "    center = prevPixel > 0.0 ? coords - shift : center;                                                            ""\n"
-            "    float actPixel = 0.8 * getRandPixel(coords, seed);                                                             ""\n"
-            "    center = actPixel > 0.0 ? coords : center;                                                                     ""\n"
-            "    float alpha = max(max(actPixel, nextPixel), prevPixel);                                                        ""\n"
-            "    vec2 norm = vec2(shift.y, -shift.x);                                                                           ""\n"
-            "    alpha *= clamp(1.0 - 2.0 * abs(dot(norm, coords - (floor(center) + 0.5))), 0.0, 1.0);                          ""\n"
-            "    color = vec4(1.0, 1.0, 1.0, alpha);                                                                            ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "#if TEXTURE_LOD_SUPPORTED                                                                                          ""\n"
-            "#define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D_LOD((layer).sampler, coords, v2f_mipmapLOD)                    ""\n"
-            "#else                                                                                                              ""\n"
-            "#define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D((layer).sampler, coords)                                       ""\n"
-            "#endif                                                                                                             ""\n"
-            // GLSL 1.20 requires the whole macro definition on one line.
-            "#define TRANS_COLOR(layer, texCoords, resultColor)"
-            " do {"
-            "    vec4 transitionPhase = (layer).transitionPhase;"
-            "    vec4 texCoordsOffsetAndScale = (layer).texOffsetAndScale;"
-            //   Animate transition between textures
-            "    vec2 leftCoords = texCoords;"
-            "    vec2 rightCoords;"
-            "    lowp vec4 windColor = vec4(0.0);"
-            "    float halfTexelSize = (layer).texelSize / 2.0;"
-            //   Scale two times: to get into tile data without overlap (* 0.8 + 0.1) and to access quadrants (* 0.5)
-            "    leftCoords = leftCoords * 0.4 + 0.05;"
-            "    leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);"
-            "    leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
-            "    rightCoords = leftCoords + 0.5;"
-            "    lowp vec4 rightWindSample = SAMPLE_TEX(layer, rightCoords);"
-            "    vec2 rightWind = (rightWindSample.rb + rightWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);"
-            //   Scale two times (* 0.8 and * 0.5) and then divide to TileSize3D (/ 100)
-            "    float factor = transitionPhase.y / (v2f_metersPerUnit * 250.0);"
-            "    vec2 texShift = rightWind * texCoordsOffsetAndScale.zw * factor;"
-            "    if (transitionPhase.z >= 0.0)"
-            "    {"
-            //       Animate wind particles
-            "        uint seed = uint(transitionPhase.z);"
-            "        uint nextSeed = (seed + 1u) % 10u;"
-            "        float phase = fract(transitionPhase.z);"
-            "        float cellsPerTile = float(param_fs_windParticleGrid.z);"
-            "        vec2 tileCoords = (texCoords - texCoordsOffsetAndScale.xy) / texCoordsOffsetAndScale.zw;"
-            "        rightCoords.x -= 0.5;"
-            "        lowp vec4 leftWindSample = SAMPLE_TEX(layer, rightCoords);"
-            "        vec2 leftWind = (leftWindSample.rb + leftWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);"
-            "        vec2 windVector = mix(leftWind, rightWind, transitionPhase.x);"
-            //       Convert the displacement from weather texture coordinates to units of one map tile.
-            "        vec2 windShift = windVector * (factor * transitionPhase.w / 0.4);"
-            "        vec2 leftCells = (tileCoords - windShift * phase) * cellsPerTile;"
-            "        vec2 rightCells = (tileCoords + windShift * (1.0 - phase)) * cellsPerTile;"
-            "        lowp vec4 tmpColor;"
-            "        lowp vec4 leftColor;"
-            "        lowp vec4 rightColor;"
-            "        getParticleColor(leftCells, windVector, seed, leftColor);"
-            "        getParticleColor(leftCells, windVector, nextSeed, tmpColor);"
-            "        leftColor = mix(tmpColor, leftColor, clamp(phase + 0.5, 0.0, 1.0));"
-            "        getParticleColor(rightCells, windVector, nextSeed, rightColor);"
-            "        getParticleColor(rightCells, windVector, (seed + 2u) % 10u, tmpColor);"
-            "        rightColor = mix(rightColor, tmpColor, clamp(phase - 0.5, 0.0, 1.0));"
-            "        windColor = mix(leftColor, rightColor, phase);"
-            "    }"
-            "    rightCoords = leftCoords;"
-            "    rightCoords.x += 0.5;"
-            "    leftCoords -= texShift * transitionPhase.x;"
-            "    leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);"
-            "    leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
-            "    rightCoords += texShift * (1.0 - transitionPhase.x);"
-            "    rightCoords.x = clamp(rightCoords.x, 0.5 + halfTexelSize, 1.0 - halfTexelSize);"
-            "    rightCoords.y = clamp(rightCoords.y, halfTexelSize, 0.5 - halfTexelSize);"
-            "    lowp vec4 texColorLeft = SAMPLE_TEX(layer, leftCoords);"
-            "    lowp vec4 texColorRight = SAMPLE_TEX(layer, rightCoords);"
-            "    lowp vec4 texColor = mix(texColorLeft, texColorRight, clamp(transitionPhase.x, 0.0, 1.0));"
-            "    resultColor = vec4(mix(texColor.rgb, windColor.rgb, windColor.a), texColor.a);"
-            "} while (false)                                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            "float sampleShadowmap(highp vec3 p, float part)                                                                    ""\n"
-            "{                                                                                                                  ""\n"
-            "    highp float halfTexel = 0.5 * param_fs_shadowmapParameters.y;                                                  ""\n"
-            "    p.xy = clamp(p.xy, vec2(halfTexel), vec2(1.0 - halfTexel));                                                    ""\n"
-            "    p.y = (p.y + part) / 2.0;                                                                                      ""\n"
-            "    p.z = clamp(p.z, 0.0, 1.0 - 1e-5);                                                                             ""\n"
-            "    return SAMPLE_TEXTURE_2D_SHADOW(param_fs_shadowmap, p);                                                        ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "float inShadow(float part, bool isLit)                                                                             ""\n"
-            "{                                                                                                                  ""\n"
-            "    highp vec3 p = v2f_shadowPosition.xyz / max(v2f_shadowPosition.w, 1e-8);                                       ""\n"
-            "    p = p * 0.5 + 0.5;                                                                                             ""\n"
-            "    highp vec3 dx = dFdx(p);                                                                                       ""\n"
-            "    highp vec3 dy = dFdy(p);                                                                                       ""\n"
-            "    if (v2f_shadowPosition.w <= 0.0 || !all(greaterThanEqual(p, vec3(0.0))) ||                                     ""\n"
-            "        !all(lessThanEqual(p, vec3(1.0))))                                                                         ""\n"
-            "        return 0.0;                                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            "    p.z -= 1e-5;                                                                                                   ""\n"
-            "    highp vec3 plane = cross(dx, dy);                                                                              ""\n"
-            "    if (plane.z < 0.0 && !isLit)                                                                                   ""\n"
-            "        return 1.0;                                                                                                ""\n"
-            "    highp float scale = dot(dx.xy, dx.xy) + dot(dy.xy, dy.xy);                                                     ""\n"
-            "    if (!(scale > 0.0 && abs(plane.z) > 1e-4 * scale))                                                             ""\n"
-            "        return sampleShadowmap(p, part);                                                                           ""\n"
-            "    highp vec2 gradient = -plane.xy / plane.z;                                                                     ""\n"
-            "    if (!all(lessThan(abs(gradient), vec2(1e20))))                                                                 ""\n"
-            "        return sampleShadowmap(p, part);                                                                           ""\n"
-            "                                                                                                                   ""\n"
-            "    p.z -= min(dot(abs(gradient), vec2(param_fs_shadowmapParameters.y)), param_fs_shadowmapParameters.y);          ""\n"
-            "                                                                                                                   ""\n"
-            "    float shadow = 0.0;                                                                                            ""\n"
-            "    for (int y = -1; y <= 1; y++)                                                                                  ""\n"
-            "    {                                                                                                              ""\n"
-            "        for (int x = -1; x <= 1; x++)                                                                              ""\n"
-            "        {                                                                                                          ""\n"
-            "            highp vec2 offset = vec2(float(x), float(y)) * param_fs_shadowmapParameters.y;                         ""\n"
-            "            highp float depthCorrection = clamp(dot(gradient, offset),                                             ""\n"
-            "                -param_fs_shadowmapParameters.y, param_fs_shadowmapParameters.y);                                  ""\n"
-            "            highp float depth = p.z + depthCorrection;                                                             ""\n"
-            "            shadow += sampleShadowmap(vec3(p.xy + offset, depth), part);                                           ""\n"
-            "        }                                                                                                          ""\n"
-            "    }                                                                                                              ""\n"
-            "                                                                                                                   ""\n"
-            "    return shadow / 9.0;                                                                                           ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    if (param_fs_shadowmapParameters.x > 0.5)                                                                      ""\n"
-            "    {                                                                                                              ""\n"
-            "        FRAGMENT_COLOR_OUTPUT = vec4(0.0);                                                                         ""\n"
-            "        return;                                                                                                    ""\n"
-            "    }                                                                                                              ""\n"
-            "    lowp vec4 finalColor;                                                                                          ""\n"
-            "                                                                                                                   ""\n"
-            //   Calculate color of accuracy circle
-            "    lowp vec4 circle = param_fs_myLocationColor;                                                                   ""\n"
-            "    vec3 vMyToPos = v2f_position - param_fs_myLocation.xyz;                                                        ""\n"
-            "    float dist = length(vMyToPos);                                                                                 ""\n"
-            "    float fdist = min(pow(min(dist / param_fs_myLocation.w, 1.0), 100.0), 1.0);                                    ""\n"
-            "    circle.a = (1.0 - fdist) * (1.0 + 2.0 * fdist) * circle.a;                                                     ""\n"
-            "                                                                                                                   ""\n"
-            //   Calculate color of heading sector
-            "    lowp vec4 sector = param_fs_myLocationColor;                                                                   ""\n"
-            "    float fdir = dot(vMyToPos / dist, param_fs_myDirection.xyz);                                                   ""\n"
-            "    fdir = pow(min(max(fdir / 0.7071, 0.0), 1.0), 10.0);                                                           ""\n"
-            "    sector.a = dist >= param_fs_myDirection.w ? 0.0 : fdir * (1.0 - dist / param_fs_myDirection.w);                ""\n"
-            "                                                                                                                   ""\n"));
-        const auto& gridsInFragmentShader_3 = QStringLiteral(
-            "    lowp vec4 primaryColor = param_fs_primaryGridColor;                                                            ""\n"
-            "    primaryColor *= v2f_primaryLocation.x > -1e30 && v2f_primaryLocation.x < 1e30 ? 1.0 : 0.0;                     ""\n"
-            "    primaryColor *= v2f_primaryLocation.y > -1e30 && v2f_primaryLocation.y < 1e30 ? 1.0 : 0.0;                     ""\n"
-            "    vec2 c = fract(v2f_primaryLocation.xy / param_fs_gridParameters.x);                                            ""\n"
-            "    vec2 d = fract(v2f_primaryLocation.zw / param_fs_gridParameters.x);                                            ""\n"
-            "    d = vec2(abs(c.x - d.x) < 0.1 ? (c.x + d.x) / 2.0 : c.x, abs(c.y - d.y) < 0.1 ? (c.y + d.y) / 2.0 : c.y);      ""\n"
-            "    vec2 limit;                                                                                                    ""\n"
-            "    limit.x = length(vec2(dFdx(v2f_primaryLocation.z), dFdy(v2f_primaryLocation.z)));                              ""\n"
-            "    limit.y = length(vec2(dFdx(v2f_primaryLocation.w), dFdy(v2f_primaryLocation.w)));                              ""\n"
-            "    primaryColor *= limit.x > -1e30 && limit.x < 1e30 ? 1.0 : 0.0;                                                 ""\n"
-            "    primaryColor *= limit.y > -1e30 && limit.y < 1e30 ? 1.0 : 0.0;                                                 ""\n"
-            "    limit /= param_fs_gridParameters.x;                                                                            ""\n"
-            "    vec2 n = limit * param_fs_gridParameters.y;                                                                    ""\n"
-            "    vec2 f = limit * (param_fs_gridParameters.y + 1.0);                                                            ""\n"
-            "    lowp vec4 halfColor = primaryColor;                                                                            ""\n"
-            "    lowp float halfAlfa = halfColor.a / 2.0;                                                                       ""\n"
-            "    halfColor.a = halfAlfa;                                                                                        ""\n"
-            "    primaryColor = d.x > f.x && d.x < 1.0 - f.x && d.y > f.y && d.y < 1.0 - f.y ? vec4(0.0) : halfColor;           ""\n"
-            "    primaryColor.a += d.x > n.x && d.x < 1.0 - n.x && d.y > n.y && d.y < 1.0 - n.y ? 0.0 : halfAlfa;               ""\n"
-            "    lowp vec4 secondaryColor = param_fs_secondaryGridColor;                                                        ""\n"
-            "    secondaryColor *= v2f_secondaryLocation.x > -1e30 && v2f_secondaryLocation.x < 1e30 ? 1.0 : 0.0;               ""\n"
-            "    secondaryColor *= v2f_secondaryLocation.y > -1e30 && v2f_secondaryLocation.y < 1e30 ? 1.0 : 0.0;               ""\n"
-            "    c = fract(v2f_secondaryLocation.xy / param_fs_gridParameters.z);                                               ""\n"
-            "    d = fract(v2f_secondaryLocation.zw / param_fs_gridParameters.z);                                               ""\n"
-            "    d = vec2(abs(c.x - d.x) < 0.1 ? (c.x + d.x) / 2.0 : c.x, abs(c.y - d.y) < 0.1 ? (c.y + d.y) / 2.0 : c.y);      ""\n"
-            "    limit.x = length(vec2(dFdx(v2f_secondaryLocation.z), dFdy(v2f_secondaryLocation.z)));                          ""\n"
-            "    limit.y = length(vec2(dFdx(v2f_secondaryLocation.w), dFdy(v2f_secondaryLocation.w)));                          ""\n"
-            "    secondaryColor *= limit.x > -1e30 && limit.x < 1e30 ? 1.0 : 0.0;                                               ""\n"
-            "    secondaryColor *= limit.y > -1e30 && limit.y < 1e30 ? 1.0 : 0.0;                                               ""\n"
-            "    limit /= param_fs_gridParameters.z;                                                                            ""\n"
-            "    n = limit * param_fs_gridParameters.w;                                                                         ""\n"
-            "    f = limit * (param_fs_gridParameters.w + 1.0);                                                                 ""\n"
-            "    halfColor = secondaryColor;                                                                                    ""\n"
-            "    halfAlfa = halfColor.a / 2.0;                                                                                  ""\n"
-            "    halfColor.a = halfAlfa;                                                                                        ""\n"
-            "    secondaryColor = d.x > f.x && d.x < 1.0 - f.x && d.y > f.y && d.y < 1.0 - f.y ? vec4(0.0) : halfColor;         ""\n"
-            "    secondaryColor.a += d.x > n.x && d.x < 1.0 - n.x && d.y > n.y && d.y < 1.0 - n.y ? 0.0 : halfAlfa;             ""\n"
-            "    secondaryColor.a = primaryColor.a < param_fs_primaryGridColor.a ? secondaryColor.a : 0.0;                      ""\n"
-            "    float dF = distance(param_fs_worldCameraPosition.xyz, v2f_position) / length(param_fs_worldCameraPosition.xyz);""\n"
-            "    float aF = 3.0 - clamp(dF, 2.0, 3.0);                                                                          ""\n"
-            "    primaryColor.a *= aF;                                                                                          ""\n"
-            "    secondaryColor.a *= aF;                                                                                        ""\n"
-            "                                                                                                                   ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%GridsInFragmentShader_3%                                                                                          ""\n"
-            //   Calculate mist color
-            "    lowp vec4 mistColor = param_fs_mistColor;                                                                      ""\n"
-            "    vec3 infrontPosition = v2f_position;                                                                           ""\n"
-            "    infrontPosition.xz = v2f_position.xz * param_fs_mistConfiguration.xy;                                          ""\n"
-            "    infrontPosition.xz = v2f_position.xz - (infrontPosition.x + infrontPosition.z) * param_fs_mistConfiguration.xy;""\n"
-            "    float toFog = param_fs_mistConfiguration.z - distance(infrontPosition, param_fs_worldCameraPosition.xyz);      ""\n"
-            "    float expScale = (3.0 - param_fs_mistColor.w ) / param_fs_mistConfiguration.w;                                 ""\n"
-            "    float expOffset = 2.354 - param_fs_mistColor.w * 0.5;                                                          ""\n"
-            "    float farMist = max(0.0, expOffset - toFog * expScale);                                                        ""\n"
-            "    farMist = clamp(1.0 - 1.0 / exp(farMist * farMist), 0.0, 1.0);                                                 ""\n"
-            "    float globeMist = 1.0 - dot(v2f_normal, normalize(param_fs_worldCameraPosition.xyz));                          ""\n"
-            "    float mistFactor = min(param_fs_worldCameraPosition.w * 1.5, 1.0);                                             ""\n"
-            "    mistColor.a = mix(globeMist * globeMist * globeMist, farMist, mistFactor * mistFactor * mistFactor);           ""\n"
-            "                                                                                                                   ""\n"
-            //   Mix colors of all layers.
-            //   First layer is processed unconditionally, as well as its color is converted to premultiplied alpha.
-            "    if (param_fs_rasterTileLayer_0.transitionPhase.x >= 0.0)                                                       ""\n"
-            "        TRANS_COLOR(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0, finalColor);                              ""\n"
-            "    else                                                                                                           ""\n"
-            "        finalColor = SAMPLE_TEX(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0);                              ""\n"
-            "    addExtraAlpha(finalColor, param_fs_rasterTileLayer_0.opacityFactor,                                            ""\n"
-            "        param_fs_rasterTileLayer_0.isPremultipliedAlpha);                                                          ""\n"
-            "    lowp float firstLayerColorFactor = param_fs_rasterTileLayer_0.isPremultipliedAlpha +                           ""\n"
-            "        (1.0 - param_fs_rasterTileLayer_0.isPremultipliedAlpha) * finalColor.a;                                    ""\n"
-            "    finalColor *= vec4(firstLayerColorFactor, firstLayerColorFactor, firstLayerColorFactor, 1.0);                  ""\n"
-            "    lowp vec4 firstColor = mix(vec4(param_fs_backgroundColor.rgb, 1.0), finalColor, finalColor.a);                 ""\n"
-            "    firstColor.a = 1.0;                                                                                            ""\n"
-            "    finalColor = mix(firstColor, finalColor, param_fs_blendingEnabled);                                            ""\n"
-            "                                                                                                                   ""\n"
-            "%UnrolledPerRasterLayerProcessingCode%                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            "    float sunlight = dot(normalize(v2f_normal), -param_fs_hillshade.xyz);                                          ""\n"
-            "    float hsFactor = 0.0;                                                                                          ""\n"
-            "    bool withHillshade = param_fs_hillshade.w > 0.0;                                                               ""\n"));
-        const auto& HillshadeInFragmentShader_2 = QStringLiteral(
-            "    if (param_fs_lastBatch > 0.0 && withHillshade)                                                                 ""\n"
-            "    {                                                                                                              ""\n"
-            "#if __VERSION__ >= 140                                                                                             ""\n"
-            "        vec2 c = v2f_hsCoords;                                                                                     ""\n"
-            "        c.x = v2f_hsCoordsDir.x < 0.0 ? 1.0 - c.x : c.x;                                                           ""\n"
-            "        c.y = v2f_hsCoordsDir.y < 0.0 ? 1.0 - c.y : c.y;                                                           ""\n"
-            "        vec2 slopes = 2.0 * tan(mix(mix(v2f_hsTL, v2f_hsTR, c.x), mix(v2f_hsBL, v2f_hsBR, c.x), c.y));             ""\n"
-            "#else                                                                                                              ""\n"
-            "        vec2 slopes = 2.0 * tan(v2f_hsTL);                                                                         ""\n"
-            "#endif                                                                                                             ""\n"
-            "        float M_PI = 3.1415926535897932384626433832795;                                                            ""\n"
-            "        float lsl = length(slopes);                                                                                ""\n"
-            "        vec3 hillshadeNormal = normalize(vec3(slopes.x, 1.0, -slopes.y));                                          ""\n"
-            "        float sunFactor = dot(hillshadeNormal, -param_fs_hillshade.xyz);                                           ""\n"
-            "        float hsLight = sunlight;                                                                                  ""\n"
-            "        if (abs(param_fs_elevation_scale) > 0.0)                                                                   ""\n"
-            "        {                                                                                                          ""\n"
-            "            hsLight = sunFactor * (1.0 - atan(lsl) / M_PI);                                                        ""\n"
-            "            sunlight = sunFactor;                                                                                  ""\n"
-            "        }                                                                                                          ""\n"
-            "        hsFactor = min((0.7 - hsLight) / (hsLight < 0.7 ? 0.7 : 1.5), 1.0);                                        ""\n"
-            "    }                                                                                                              ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%HillshadeInFragmentShader_2%                                                                                      ""\n"
-            "                                                                                                                   ""\n"
+        auto vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+            INPUT vec2 in_vs_vertexTexCoords;
+            %UnrolledPerRasterLayerTexCoordsDeclarationCode%
+            PARAM_OUTPUT highp float v2f_metersPerUnit;
+            PARAM_OUTPUT highp float v2f_colorIntensity;
+            #if TEXTURE_LOD_SUPPORTED
+            PARAM_OUTPUT float v2f_mipmapLOD;
+            #endif // TEXTURE_LOD_SUPPORTED
+            %HillshadeInVertexShader_1%
+            %GridsInVertexShader_1%
+            PARAM_OUTPUT highp vec3 v2f_position;
+            PARAM_OUTPUT highp vec3 v2f_normal;
+
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform vec4 param_vs_resultScale;
+            uniform mat3 param_vs_mGlobeRotation;
+            uniform vec2 param_vs_targetInTilePosN;
+            uniform vec3 param_vs_objectSizes;
+            #if TEXTURE_LOD_SUPPORTED
+            uniform float param_vs_distanceFromCameraToTarget;
+            uniform float param_vs_cameraElevationAngleN;
+            uniform vec2 param_vs_groundCameraPosition;
+            uniform float param_vs_scaleToRetainProjectedSize;
+            #endif // TEXTURE_LOD_SUPPORTED
+            uniform highp vec4 param_vs_elevationLayerTexelSize;
+            %GridsInVertexShader_2%
+            uniform ivec4 param_vs_tileCoords31;
+            uniform vec3 param_vs_globeTileTL;
+            uniform vec3 param_vs_globeTileTR;
+            uniform vec3 param_vs_globeTileBL;
+            uniform vec3 param_vs_globeTileBR;
+            uniform vec3 param_vs_globeTileTLnv;
+            uniform vec3 param_vs_globeTileTRnv;
+            uniform vec3 param_vs_globeTileBLnv;
+            uniform vec3 param_vs_globeTileBRnv;
+            uniform vec2 param_vs_tileCoordsOffset;
+            uniform vec4 param_vs_elevation_scale;
+
+            struct VsRasterLayerTile
+            {
+                highp vec4 txOffsetAndScale;
+            };
+            %UnrolledPerRasterLayerParamsDeclarationCode%
+            uniform VsRasterLayerTile param_vs_elevationLayer;
+            %ElevationVertexShader%
+            %ShadowVertexShader%
+            float averageHeight(in mat4 h, in int x, in int y)
+            {
+                int l = max(x - 1, 0);
+                int r = x + 1;
+                int u = max(y - 1, 0);
+                int d = y + 1;
+                float e = h[x][y];
+                e += (h[l][y] + h[r][y] + h[x][u] + h[x][d]) / 2.0 + (h[l][u] + h[r][u] + h[l][d] + h[r][d]) / 4.0;
+                return e / 4.0;
+            }
+
+            void calculateTextureCoordinates(in VsRasterLayerTile tileLayer, out vec2 outTexCoords)
+            {
+                vec2 texCoords = in_vs_vertexTexCoords;
+                texCoords = texCoords * tileLayer.txOffsetAndScale.zw + tileLayer.txOffsetAndScale.xy;
+                outTexCoords = texCoords;
+            }
+
+            vec2 toEllipsoid(in vec2 lonlat, in vec2 semiMajorAxisInvFlat, in vec4 t, in vec4 r)
+            {
+                vec2 res = lonlat;
+                if (t.w > 1.0)
+                {
+                    vec2 sncslat = vec2(sin(lonlat.y), cos(lonlat.y));
+                    float wgse2 = 0.006694379990141316461;
+                    float wgsn = 6378.137 / sqrt(1.0 - wgse2 * sncslat.x * sncslat.x);
+                    vec3 w = vec3(sncslat.y * cos(lonlat.x), sncslat.y * sin(lonlat.x), (1.0 - wgse2) * sncslat.x) * wgsn;
+                    vec3 tgt = vec3(dot(w, vec3(1.0, -r.z, r.y)), dot(w, vec3(r.z, 1.0, -r.x)), dot(w, vec3(-r.y, r.x, 1.0)));
+                    tgt *= r.w;
+                    tgt += t.xyz;
+                    float f = 1.0 / semiMajorAxisInvFlat.y;
+                    float s_min_a = semiMajorAxisInvFlat.x * (1.0 - f);
+                    float e2 = f * (2.0 - f);
+                    float ep2 = e2 / (1.0 - e2);
+                    float p = length(tgt.xy);
+                    vec2 v = normalize(vec2(tgt.z * semiMajorAxisInvFlat.x, p * s_min_a));
+                    v *= v * v;
+                    res = vec2(atan(tgt.y, tgt.x), atan(tgt.z + ep2 * s_min_a * v.x, p - e2 * semiMajorAxisInvFlat.x * v.y));
+                }
+                return res;
+            }
+
+            vec2 getCrdTM(in vec2 lonlat, in float refLon, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)
+            {
+                float sinLat = sin(lonlat.y);
+                float t = e.x * sinLat;
+                t = 0.5 * log((1.0 + sinLat) / (1.0 - sinLat)) - e.x * 0.5 * log((1.0 + t) / (1.0 - t));
+                t = (exp(t) - exp(-t)) / 2.0;
+                float xi = lonlat.x - refLon;
+                float eta = sin(xi) / sqrt(1.0 + t * t);
+                eta = 0.5 * log((1.0 + eta) / (1.0 - eta));
+                xi = atan(t / cos(xi));
+                float xi2 = 2.0 * xi;
+                float eta2 = 2.0 * eta;
+                vec3 sinXi = vec3(sin(xi2));
+                vec3 cosXi = vec3(cos(xi2));
+                sinXi.y = 2.0 * sinXi.x * cosXi.x;
+                cosXi.y = 2.0 * cosXi.x * cosXi.x - 1.0;
+                sinXi.z = sinXi.y * cosXi.x + cosXi.y * sinXi.x;
+                cosXi.z = cosXi.y * cosXi.x - sinXi.y * sinXi.x;
+                vec3 sinhEta = vec3((exp(eta2) - exp(-eta2)) / 2.0);
+                vec3 coshEta = vec3(sqrt(1.0 + sinhEta * sinhEta));
+                sinhEta.y = 2.0 * sinhEta.x * coshEta.x;
+                coshEta.y = 2.0 * coshEta.x * coshEta.x - 1.0;
+                sinhEta.z = sinhEta.y * coshEta.x + coshEta.y * sinhEta.x;
+                coshEta.z = coshEta.y * coshEta.x + sinhEta.y * sinhEta.x;
+                vec2 res = vec2(eta + dot(a.xyz, cosXi * sinhEta), xi + dot(a.xyz, sinXi * coshEta));
+                res *= a.w * 0.01;
+                res += semiMAxisIFlatFalEaN.zw;
+                return res;
+            }
+
+            vec2 getCrdOS(in vec2 lonlat, in float refLon, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)
+            {
+                float sinLat = sin(lonlat.y);
+                float t = e.x * sinLat;
+                t = e.z * pow((1.0 + sinLat) / (1.0 - sinLat) * pow((1.0 - t) / (1.0 + t), e.x), e.y);
+                vec2 sincosChi = vec2((t - 1.0) / (t + 1.0));
+                sincosChi.y = sqrt(1.0 - sincosChi.x * sincosChi.x);
+                float b = e.y * (lonlat.x - refLon);
+                vec2 sincosD = vec2(sin(b), cos(b));
+                b = 1.0 + dot(sincosChi, a.xy * vec2(1.0, sincosD.y));
+                vec2 res = vec2(sincosChi.y * sincosD.x, sincosChi.x * a.y - sincosChi.y * a.x * sincosD.y);
+                res *= a.z / b * 0.01;
+                res += semiMAxisIFlatFalEaN.zw;
+                return res;
+            }
+
+            vec2 getCrdHOMV2(in vec2 lonlat, in vec4 semiMAxisIFlatFalEaN, in vec4 a, in vec4 e)
+            {
+                float sinLat = sin(lonlat.y);
+                float eSinLat = e.x * sinLat;
+                float cosLat = sqrt(1.0 - sinLat * sinLat);
+                float t = pow((cosLat / (1.0 + sinLat)) * pow((1.0 + eSinLat) / (1.0 - eSinLat), e.x * 0.5), e.y);
+                vec2 q = vec2(e.z / t, t / e.z);
+                float s = 0.5 * (q.x - q.y);
+                float d = e.y * (lonlat.x - e.w);
+                vec2 sc = vec2(sin(d), cos(d));
+                float u = max(min((-sc.x * a.y + s * a.x) / (0.5 * (q.x + q.y)), 0.9999999999), -0.9999999999);
+                vec2 raw = vec2(0.5 * log((1.0 - u) / (1.0 + u)), atan(s * a.y + sc.x * a.x, sc.y));
+                vec2 res = vec2(raw.y * a.z + raw.x * a.w, raw.y * a.w - raw.x * a.z);
+                res *= 0.01;
+                res += semiMAxisIFlatFalEaN.zw;
+                return res;
+            }
+        )GLSL"));
+
+        vertexShader.append(unindentShader(QStringLiteral(R"GLSL(
+            void main()
+            {
+                const float M_PI = 3.1415926535897932384626433832795;
+                const float M_PI_2 = M_PI / 2.0;
+                const float M_2PI = 2.0 * M_PI;
+
+                // Calculate vertex coordinates in the 31-bit tile space.
+                int tilePiece = param_vs_tileCoords31.z;
+                ivec2 vertexIndex = ivec2(in_vs_vertexPosition * %HeixelsPerTileSide%.0 + 0.5);
+                ivec2 loc31 = vertexIndex * tilePiece;
+                bool overX = loc31.x - 1 + param_vs_tileCoords31.x == 2147483647;
+                bool overY = loc31.y - 1 + param_vs_tileCoords31.y == 2147483647;
+                loc31.x = overX ? 0 : loc31.x + param_vs_tileCoords31.x;
+                loc31.y = overY ? 0 : loc31.y + param_vs_tileCoords31.y;
+                vec2 angles = (vec2(loc31) / 65536.0 / 32768.0 - 0.5) * M_2PI;
+                angles.y = M_PI_2 - atan(exp(angles.y)) * 2.0;
+
+                // Keep Mercator coordinates for grid projections.
+                vec2 mercMeters = vec2(overX ? 2147483647 : loc31.x, overY ? 2147483647 : loc31.y) / 65536.0 / 32768.0 - 0.5;
+
+                // Calculate the vertex on the globe.
+                angles.y = overY ? -M_PI_2 : (loc31.y == 0 ? M_PI_2 : angles.y);
+                float csy = cos(angles.y);
+                vec3 nv = param_vs_mGlobeRotation * vec3(csy * sin(angles.x), csy * cos(angles.x), -sin(angles.y));
+                vec3 cv = vec3(nv.x, nv.y - param_vs_objectSizes.y, nv.z);
+
+                // Scale and shift the vertex on the plane.
+                vec2 pv = in_vs_vertexPosition;
+                pv = (pv + param_vs_tileCoordsOffset - param_vs_targetInTilePosN) * param_vs_objectSizes.x;
+                cv = param_vs_objectSizes.z < 0.0 ? vec3(pv.x, 0.0, pv.y) : cv;
+                nv = param_vs_objectSizes.z < 0.0 ? vec3(0.0, 1.0, 0.0) : normalize(nv);
+
+                // Interpolate the vertex and normal within the tile.
+                vec3 topVertex = mix(param_vs_globeTileTL, param_vs_globeTileTR, in_vs_vertexPosition.x);
+                vec3 bottomVertex = mix(param_vs_globeTileBL, param_vs_globeTileBR, in_vs_vertexPosition.x);
+                vec3 midVertex = mix(topVertex, bottomVertex, in_vs_vertexPosition.y);
+                vec3 topN = normalize(mix(param_vs_globeTileTLnv, param_vs_globeTileTRnv, in_vs_vertexPosition.x));
+                vec3 bottomN = normalize(mix(param_vs_globeTileBLnv, param_vs_globeTileBRnv, in_vs_vertexPosition.x));
+                vec3 midN = normalize(mix(topN, bottomN, in_vs_vertexPosition.y));
+                midVertex += midN * extraUpToSphere(param_vs_objectSizes.x, in_vs_vertexPosition,
+                    param_vs_globeTileTLnv, param_vs_globeTileTRnv, param_vs_globeTileBLnv, param_vs_globeTileBRnv);
+                midVertex = overY || loc31.y == 0 ? cv : midVertex;
+                midN = overY || loc31.y == 0 ? nv : midN;
+                vec4 v = vec4(param_vs_objectSizes.z != 0.0 ? cv : midVertex, 1.0);
+                vec3 baseNormal = param_vs_objectSizes.z != 0.0 ? nv : midN;
+                v2f_normal = baseNormal;
+
+                // Both stages need meters per unit.
+                v2f_metersPerUnit = mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, in_vs_vertexTexCoords.t);
+
+                // Disable color fading by default.
+                v2f_colorIntensity = 1.0;
+            %UnrolledPerRasterLayerTexCoordsProcessingCode%
+            %HillshadeInVertexShader_2%
+                if (abs(param_vs_elevation_scale.w) > 0.0)
+                {
+                    // [0][0] - TL (0); [1][0] - T (1); [2][0] - TR (2)
+                    // [0][1] -  L (3); [1][1] - O (4); [2][1] -  R (5)
+                    // [0][2] - BL (6); [1][2] - B (7); [2][2] - BR (8)
+                    mat4 height = mat4(0.0);
+                    vec2 elevationTexCoordsO;
+                    calculateTextureCoordinates(
+                        param_vs_elevationLayer,
+                        elevationTexCoordsO);
+                    height[1][1] = interpolatedHeight(elevationTexCoordsO);
+
+                    vec2 elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;
+                    height[1][0] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;
+                    height[0][1] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;
+                    height[1][2] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;
+                    height[1][3] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;
+                    height[2][1] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;
+                    height[3][1] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords -= param_vs_elevationLayerTexelSize.xy;
+                    height[0][0] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;
+                    elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;
+                    height[2][0] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;
+                    height[3][0] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;
+                    elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;
+                    height[0][2] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.t += param_vs_elevationLayerTexelSize.y;
+                    height[0][3] = interpolatedHeight(elevationTexCoords);
+
+                    elevationTexCoords = elevationTexCoordsO;
+                    elevationTexCoords += param_vs_elevationLayerTexelSize.xy;
+                    height[2][2] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords += param_vs_elevationLayerTexelSize.xy;
+                    height[3][3] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.s -= param_vs_elevationLayerTexelSize.x;
+                    height[2][3] = interpolatedHeight(elevationTexCoords);
+                    elevationTexCoords.s += param_vs_elevationLayerTexelSize.x;
+                    elevationTexCoords.t -= param_vs_elevationLayerTexelSize.y;
+                    height[3][2] = interpolatedHeight(elevationTexCoords);
+
+                    float elevationScale = param_vs_elevation_scale.w * param_vs_elevation_scale.z;
+                    height *= elevationScale;
+
+                    vec2 hsTL;
+                    vec2 hsTR;
+                    vec2 hsBL;
+                    vec2 hsBR;
+
+                    hsTL.x = height[0][0] + height[0][1] + height[0][1] + height[0][2];
+                    hsTL.x -= height[2][0] + height[2][1] + height[2][1] + height[2][2];
+                    hsTL.y = height[0][2] + height[1][2] + height[1][2] + height[2][2];
+                    hsTL.y -= height[0][0] + height[1][0] + height[1][0] + height[2][0];
+                    hsTR.x = height[1][0] + height[1][1] + height[1][1] + height[1][2];
+                    hsTR.x -= height[3][0] + height[3][1] + height[3][1] + height[3][2];
+                    hsTR.y = height[1][2] + height[2][2] + height[2][2] + height[3][2];
+                    hsTR.y -= height[1][0] + height[2][0] + height[2][0] + height[3][0];
+                    hsBL.x = height[0][1] + height[0][2] + height[0][2] + height[0][3];
+                    hsBL.x -= height[2][1] + height[2][2] + height[2][2] + height[2][3];
+                    hsBL.y = height[0][3] + height[1][3] + height[1][3] + height[2][3];
+                    hsBL.y -= height[0][1] + height[1][1] + height[1][1] + height[2][1];
+                    hsBR.x = height[1][1] + height[1][2] + height[1][2] + height[1][3];
+                    hsBR.x -= height[3][1] + height[3][2] + height[3][2] + height[3][3];
+                    hsBR.y = height[1][3] + height[2][3] + height[2][3] + height[3][3];
+                    hsBR.y -= height[1][1] + height[2][1] + height[2][1] + height[3][1];
+
+                    float nextHeixel = in_vs_vertexTexCoords.t + 1.0 / %HeixelsPerTileSide%.0;
+                    float hf = 16.0 * param_vs_objectSizes.x / %HeixelsPerTileSide%.0;
+                    float td = hf * v2f_metersPerUnit;
+                    float bd = hf * mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, nextHeixel);
+
+                    vec3 east = param_vs_objectSizes.z < 0.0 ? vec3(1.0, 0.0, 0.0)
+                        : normalize(param_vs_mGlobeRotation * vec3(cos(angles.x), -sin(angles.x), 0.0));
+                    if (param_vs_objectSizes.z > 0.0)
+                    {
+                        vec3 e = cross(topN, bottomN);
+                        if (length(e) > 0.0)
+                            east = normalize(e);
+                    }
+                    east = normalize(east - dot(east, baseNormal) * baseNormal);
+                    vec3 south = normalize(cross(east, baseNormal));
+                    v2f_normal = normalize(baseNormal + (east * hsTL.x - south * hsTL.y) * (2.0 / td));
+            %HillshadeInVertexShader_3%
+                    float elev = height[1][1] / v2f_metersPerUnit;
+                    bool noElev = false;
+                    noElev = noElev || vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 2;
+                    noElev = noElev || vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 8;
+                    noElev = noElev || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 32;
+                    noElev = noElev || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 128;
+                    bool bitLower = false;
+                    bitLower = bitLower || vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 3;
+                    bitLower = bitLower || vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 12;
+                    bitLower = bitLower || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 48;
+                    bitLower = bitLower || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 192;
+                    bool avgHorElev = vertexIndex.y == 0 && (param_vs_tileCoords31.w & 3) == 1;
+                    bool avgVerElev = vertexIndex.x == 0 && (param_vs_tileCoords31.w & 12) == 4;
+                    avgHorElev = avgHorElev || vertexIndex.y == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 48) == 16;
+                    avgVerElev = avgVerElev || vertexIndex.x == %HeixelsPerTileSide% && (param_vs_tileCoords31.w & 192) == 64;
+                    bool avgMidElev = avgHorElev && (vertexIndex.x & 1) == 0 || avgVerElev && (vertexIndex.y & 1) == 0;
+                    elev = avgMidElev ? averageHeight(height, 1, 1) / v2f_metersPerUnit : elev;
+                    elev = avgHorElev && (vertexIndex.x & 1) > 0 ? (averageHeight(height, 0, 1)
+                        + averageHeight(height, 2, 1)) / 2.0 / v2f_metersPerUnit : elev;
+                    elev = avgVerElev && (vertexIndex.y & 1) > 0 ? (averageHeight(height, 1, 0)
+                        + averageHeight(height, 1, 2)) / 2.0 / v2f_metersPerUnit : elev;
+                    v2f_colorIntensity = noElev ? 0.0 : 1.0;
+                    v.xyz += (noElev ? 0.0 : (bitLower ? elev - 0.25 : elev)) * baseNormal;
+                }
+
+            #if TEXTURE_LOD_SUPPORTED
+                // Calculate the mipmap level.
+                vec2 groundVertex = v.xz;
+                vec2 groundCameraToVertex = groundVertex - param_vs_groundCameraPosition;
+                float mipmapK = log(1.0 + 10.0 * log2(1.0 + param_vs_cameraElevationAngleN));
+                float mipmapBaseLevelEndDistance = mipmapK * param_vs_distanceFromCameraToTarget;
+                v2f_mipmapLOD = 1.0 + (length(groundCameraToVertex) - mipmapBaseLevelEndDistance)
+                    / (param_vs_scaleToRetainProjectedSize * param_vs_objectSizes.x);
+            #endif // TEXTURE_LOD_SUPPORTED
+            %GridsInVertexShader_3%
+                v2f_position = v.xyz;
+                setShadowPosition(v);
+                v = param_vs_mPerspectiveProjectionView * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL")));
+
+        static const QString hillshadeInVertexShader_1 = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_FLAT_OUTPUT highp vec2 v2f_hsTL;
+            PARAM_FLAT_OUTPUT highp vec2 v2f_hsTR;
+            PARAM_FLAT_OUTPUT highp vec2 v2f_hsBL;
+            PARAM_FLAT_OUTPUT highp vec2 v2f_hsBR;
+            PARAM_FLAT_OUTPUT highp vec2 v2f_hsCoordsDir;
+            PARAM_OUTPUT highp vec2 v2f_hsCoords;
+        )GLSL"));
+
+        static const QString hillshadeInVertexShader_2 = unindentShader(QStringLiteral(R"GLSL(
+                v2f_hsTL = vec2(0.0);
+                v2f_hsTR = vec2(0.0);
+                v2f_hsBL = vec2(0.0);
+                v2f_hsBR = vec2(0.0);
+                v2f_hsCoordsDir = vec2(0.0);
+                v2f_hsCoords = vec2(0.0);
+        )GLSL"));
+
+        static const QString hillshadeInVertexShader_3 = unindentShader(QStringLiteral(R"GLSL(
+                    v2f_hsTL = atan(hsTL / td);
+                    v2f_hsTR = atan(hsTR / td);
+                    v2f_hsBL = atan(hsBL / bd);
+                    v2f_hsBR = atan(hsBR / bd);
+
+                    ivec2 bitIndex = ivec2(vertexIndex.x & 1, vertexIndex.y & 1);
+                    v2f_hsCoordsDir.x = bitIndex.x > 0 ? -1.0 : 1.0;
+                    v2f_hsCoordsDir.y = bitIndex.y > 0 ? -1.0 : 1.0;
+                    v2f_hsCoords = vec2(bitIndex);
+        )GLSL"));
+
+        static const QString gridsInVertexShader_1 = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_OUTPUT highp vec4 v2f_primaryLocation;
+            PARAM_OUTPUT highp vec4 v2f_secondaryLocation;
+        )GLSL"));
+
+        static const QString gridsInVertexShader_2 = unindentShader(QStringLiteral(R"GLSL(
+            uniform vec4 param_vs_primaryGridAxisX;
+            uniform vec4 param_vs_primaryGridAxisY;
+            uniform vec4 param_vs_primaryGridRefLonLat;
+            uniform vec4 param_vs_primaryGridBounds;
+            uniform vec4 param_vs_primaryGridConstants;
+            uniform vec4 param_vs_primaryGridParams;
+            uniform vec4 param_vs_primaryGridExtraParams;
+            uniform vec4 param_vs_primaryGridHelmertTranslations;
+            uniform vec4 param_vs_primaryGridHelmertRotations;
+            uniform vec4 param_vs_secondaryGridAxisX;
+            uniform vec4 param_vs_secondaryGridAxisY;
+            uniform vec4 param_vs_secondaryGridRefLonLat;
+            uniform vec4 param_vs_secondaryGridBounds;
+            uniform vec4 param_vs_secondaryGridConstants;
+            uniform vec4 param_vs_secondaryGridParams;
+            uniform vec4 param_vs_secondaryGridExtraParams;
+            uniform vec4 param_vs_secondaryGridHelmertTranslations;
+            uniform vec4 param_vs_secondaryGridHelmertRotations;
+            uniform vec4 param_vs_primaryGridTileTop;
+            uniform vec4 param_vs_primaryGridTileBot;
+            uniform vec4 param_vs_secondaryGridTileTop;
+            uniform vec4 param_vs_secondaryGridTileBot;
+        )GLSL"));
+
+        static const QString gridsInVertexShader_3 = unindentShader(QStringLiteral(R"GLSL(
+                // Calculate the location in the selected grid projection.
+                vec2 lonlat = mercMeters * M_2PI;
+                lonlat.y = M_PI_2 - atan(exp(lonlat.y)) * 2.0;
+                mercMeters.y = -mercMeters.y;
+                mercMeters *= M_2PI * 63.78137;
+                vec4 primary;
+                vec4 secondary;
+                vec2 zUTM = lonlat * 180.0 / M_PI;
+                zUTM = zUTM / vec2(6.0, 8.0) + vec2(31.0, 13.0);
+                float refLonUTM = (floor(zUTM.x) - 31.0) * 6.0 + 3.0;
+                float s = zUTM.x < 32.5 ? 31.0 : (zUTM.x < 34.5 ? 33.0 : (zUTM.x < 36.5 ? 35.0 : 37.0));
+                if (zUTM.y >= 23.5 || zUTM.y < 3.0)
+                    zUTM.y = (zUTM.y - 4.0) * 2.0;
+                else if (zUTM.y >= 22.0 && zUTM.x >= 31.0 && zUTM.x < 38.0)
+                {
+                    zUTM.y = (zUTM.y - 22.0) / 1.5 + 22.0;
+                    zUTM.x = s + (zUTM.x - (zUTM.x < 32.5 ? s : s - 0.5)) / (zUTM.x >= 32.5 && zUTM.x < 36.5 ? 2.0 : 1.5);
+                    refLonUTM = zUTM.x >= 37.0 ? 39.0 : (zUTM.x >= 35.0 ? 27.0 : (zUTM.x >= 33.0 ? 15.0 : 3.0));
+                }
+                else if (zUTM.y >= 20.0 && zUTM.y < 21.0 && zUTM.x >= 31.0 && zUTM.x < 33.0)
+                {
+                    zUTM.x = zUTM.x < 31.5 ? 31.0 + (zUTM.x - 31.0) / 0.5 : 32.0 + (zUTM.x - 31.5) / 1.5;
+                    refLonUTM = zUTM.x >= 32.0 ? 9.0 : 3.0;
+                }
+                zUTM.y = zUTM.x < 31.0 || zUTM.x >= 38.0 || (zUTM.y >= 3.0 && zUTM.y < 20.0) ? 0.0 : zUTM.y;
+                zUTM.y = zUTM.y >= 21.0 && zUTM.y < 22.0 ? 0.0 : zUTM.y;
+                zUTM.y = zUTM.y >= 20.0 && zUTM.y < 21.0 && zUTM.x >= 33.0 ? 0.0 : zUTM.y;
+                zUTM -= vec2(param_vs_tileCoords31.w >> 12 & 63, param_vs_tileCoords31.w >> 18);
+                bool isOut = zUTM.x < 0.0 || zUTM.x >= 1.0 || zUTM.y < 0.0 || zUTM.y >= 1.0;
+                zUTM.x = isOut ? (zUTM.x < 0.5 ? -1e38 : 1e38) : 0.0;
+                zUTM.y = isOut ? (zUTM.y < 0.5 ? -1e38 : 1e38) : 0.0;
+                refLonUTM *= M_PI / 180.0;
+                vec2 pCut;
+                isOut = lonlat.x < param_vs_primaryGridBounds.x || lonlat.x > param_vs_primaryGridBounds.y;
+                isOut = isOut || lonlat.y < param_vs_primaryGridBounds.z || lonlat.y > param_vs_primaryGridBounds.w;
+                pCut.x = lonlat.x < (param_vs_primaryGridBounds.x + param_vs_primaryGridBounds.y) / 2.0 ? -1e38 : 1e38;
+                pCut.y = lonlat.y < (param_vs_primaryGridBounds.z + param_vs_primaryGridBounds.w) / 2.0 ? -1e38 : 1e38;
+                pCut = param_vs_primaryGridRefLonLat.w > 0.0 ? zUTM : (isOut ? pCut : vec2(0.0));
+                vec2 coords = toEllipsoid(lonlat, param_vs_primaryGridConstants.xy,
+                    param_vs_primaryGridHelmertTranslations, param_vs_primaryGridHelmertRotations);
+                vec2 crd;
+                if (param_vs_primaryGridHelmertTranslations.w > 3.0)
+                {
+                    crd = getCrdHOMV2(coords, param_vs_primaryGridConstants,
+                        param_vs_primaryGridParams, param_vs_primaryGridExtraParams);
+                }
+                else if (param_vs_primaryGridHelmertTranslations.w > 2.0)
+                {
+                    crd = getCrdOS(coords, param_vs_primaryGridRefLonLat.x, param_vs_primaryGridConstants,
+                        param_vs_primaryGridParams, param_vs_primaryGridExtraParams);
+                }
+                else if (param_vs_primaryGridHelmertTranslations.w > 0.0)
+                {
+                    vec2 r = param_vs_primaryGridRefLonLat.xy;
+                    r.x = param_vs_primaryGridRefLonLat.w > 0.0 ? refLonUTM : r.x;
+                    crd = getCrdTM(coords, r.x, param_vs_primaryGridConstants,
+                        param_vs_primaryGridParams, param_vs_primaryGridExtraParams);
+                    vec2 oTM = getCrdTM(r, r.x, vec4(param_vs_primaryGridConstants.xy, 0.0, 0.0),
+                        param_vs_primaryGridParams, param_vs_primaryGridExtraParams);
+                    crd.y -= param_vs_primaryGridRefLonLat.w > 0.0 || r.y == 0.0 ? 0.0 : oTM.y;
+                }
+                else
+                    crd = coords;
+                vec4 axisX = vec4(lonlat.x, crd.x, mercMeters.x, 1.0);
+                vec4 axisY = vec4(lonlat.y, crd.y, mercMeters.y, 1.0);
+                axisX.y += param_vs_primaryGridAxisX.y != 0.0 ? pCut.x : 0.0;
+                axisY.y += param_vs_primaryGridAxisY.y != 0.0 ? pCut.y : 0.0;
+                primary.xy = vec2(dot(axisX, param_vs_primaryGridAxisX), dot(axisY, param_vs_primaryGridAxisY));
+                vec2 sCut;
+                isOut = lonlat.x < param_vs_secondaryGridBounds.x || lonlat.x > param_vs_secondaryGridBounds.y;
+                isOut = isOut || lonlat.y < param_vs_secondaryGridBounds.z || lonlat.y > param_vs_secondaryGridBounds.w;
+                sCut.x = lonlat.x < (param_vs_secondaryGridBounds.x + param_vs_secondaryGridBounds.y) / 2.0 ? -1e38 : 1e38;
+                sCut.y = lonlat.y < (param_vs_secondaryGridBounds.z + param_vs_secondaryGridBounds.w) / 2.0 ? -1e38 : 1e38;
+                sCut = param_vs_secondaryGridRefLonLat.w > 0.0 ? zUTM : (isOut ? sCut : vec2(0.0));
+                coords = toEllipsoid(lonlat, param_vs_secondaryGridConstants.xy,
+                    param_vs_secondaryGridHelmertTranslations, param_vs_secondaryGridHelmertRotations);
+                if (param_vs_secondaryGridHelmertTranslations.w > 3.0)
+                {
+                    crd = getCrdHOMV2(coords, param_vs_secondaryGridConstants,
+                        param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);
+                }
+                else if (param_vs_secondaryGridHelmertTranslations.w > 2.0)
+                {
+                    crd = getCrdOS(coords, param_vs_secondaryGridRefLonLat.x, param_vs_secondaryGridConstants,
+                        param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);
+                }
+                else if (param_vs_secondaryGridHelmertTranslations.w > 0.0)
+                {
+                    vec2 r = param_vs_secondaryGridRefLonLat.xy;
+                    r.x = param_vs_secondaryGridRefLonLat.w > 0.0 ? refLonUTM : r.x;
+                    crd = getCrdTM(coords, r.x, param_vs_secondaryGridConstants,
+                        param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);
+                    vec2 oTM = getCrdTM(r, r.x, vec4(param_vs_secondaryGridConstants.xy, 0.0, 0.0),
+                        param_vs_secondaryGridParams, param_vs_secondaryGridExtraParams);
+                    crd.y -= param_vs_secondaryGridRefLonLat.w > 0.0 || r.y == 0.0 ? 0.0 : oTM.y;
+                }
+                else
+                    crd = coords;
+                axisX = vec4(lonlat.x, crd.x, mercMeters.x, 1.0);
+                axisY = vec4(lonlat.y, crd.y, mercMeters.y, 1.0);
+                axisX.y += param_vs_secondaryGridAxisX.y != 0.0 ? sCut.x : 0.0;
+                axisY.y += param_vs_secondaryGridAxisY.y != 0.0 ? sCut.y : 0.0;
+                secondary.xy = vec2(dot(axisX, param_vs_secondaryGridAxisX), dot(axisY, param_vs_secondaryGridAxisY));
+                vec2 intp;
+                intp.x = mix(param_vs_primaryGridTileTop.x, param_vs_primaryGridTileBot.x, in_vs_vertexPosition.y);
+                intp.y = mix(param_vs_primaryGridTileTop.z, param_vs_primaryGridTileBot.z, in_vs_vertexPosition.y);
+                primary.z = mix(intp.x, intp.y, in_vs_vertexPosition.x);
+                intp.x = mix(param_vs_primaryGridTileTop.y, param_vs_primaryGridTileTop.w, in_vs_vertexPosition.x);
+                intp.y = mix(param_vs_primaryGridTileBot.y, param_vs_primaryGridTileBot.w, in_vs_vertexPosition.x);
+                primary.w = mix(intp.x, intp.y, in_vs_vertexPosition.y);
+                intp.x = mix(param_vs_secondaryGridTileTop.x, param_vs_secondaryGridTileBot.x, in_vs_vertexPosition.y);
+                intp.y = mix(param_vs_secondaryGridTileTop.z, param_vs_secondaryGridTileBot.z, in_vs_vertexPosition.y);
+                secondary.z = mix(intp.x, intp.y, in_vs_vertexPosition.x);
+                intp.x = mix(param_vs_secondaryGridTileTop.y, param_vs_secondaryGridTileTop.w, in_vs_vertexPosition.x);
+                intp.y = mix(param_vs_secondaryGridTileBot.y, param_vs_secondaryGridTileBot.w, in_vs_vertexPosition.x);
+                secondary.w = mix(intp.x, intp.y, in_vs_vertexPosition.y);
+                primary.zw += param_vs_primaryGridAxisX.y != 0.0 ? pCut : vec2(0.0);
+                secondary.zw += param_vs_secondaryGridAxisX.y != 0.0 ? sCut : vec2(0.0);
+                int gridConf = param_vs_tileCoords31.w >> 8;
+                if ((gridConf & 3) == 0)
+                    primary.xy = vec2(1e38);
+                else if ((gridConf & 3) == 1)
+                    primary.zw = primary.xy;
+                else if ((gridConf & 3) == 3)
+                    primary.xy = primary.zw;
+                if ((gridConf & 12) == 0)
+                    secondary.xy = vec2(1e38);
+                else if ((gridConf & 12) == 4)
+                    secondary.zw = secondary.xy;
+                else if ((gridConf & 12) == 12)
+                    secondary.xy = secondary.zw;
+
+                v2f_primaryLocation = primary;
+                v2f_secondaryLocation = secondary;
+        )GLSL"));
+
+        static const QString vertexShader_perRasterLayerTexCoordsDeclaration = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_OUTPUT highp vec2 v2f_texCoordsPerLayer_%rasterLayerIndex%;)GLSL"));
+
+        static const QString vertexShader_perRasterLayerParamsDeclaration = unindentShader(QStringLiteral(R"GLSL(
+            uniform VsRasterLayerTile param_vs_rasterTileLayer_%rasterLayerIndex%;)GLSL"));
+
+        static const QString vertexShader_perRasterLayerTexCoordsProcessing = unindentShader(QStringLiteral(R"GLSL(
+                calculateTextureCoordinates(
+                    param_vs_rasterTileLayer_%rasterLayerIndex%,
+                    v2f_texCoordsPerLayer_%rasterLayerIndex%);
+        )GLSL"));
+
+        auto fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            %UnrolledPerRasterLayerTexCoordsDeclarationCode%
+            PARAM_INPUT highp float v2f_metersPerUnit;
+            PARAM_INPUT highp float v2f_colorIntensity;
+            #if TEXTURE_LOD_SUPPORTED
+            PARAM_INPUT highp float v2f_mipmapLOD;
+            #endif // TEXTURE_LOD_SUPPORTED
+            %HillshadeInFragmentShader_1%
+            %GridsInFragmentShader_1%
+            PARAM_INPUT highp vec3 v2f_position;
+            PARAM_INPUT highp vec3 v2f_normal;
+
+            uniform lowp float param_fs_lastBatch;
+            uniform lowp float param_fs_blendingEnabled;
+            uniform lowp vec4 param_fs_backgroundColor;
+            uniform lowp vec4 param_fs_myLocationColor;
+            uniform vec4 param_fs_myLocation;
+            uniform vec4 param_fs_myDirection;
+            uniform highp ivec3 param_fs_windParticleGrid;
+            uniform vec4 param_fs_hillshade;
+            %GridsInFragmentShader_2%
+            uniform vec4 param_fs_worldCameraPosition;
+            uniform vec4 param_fs_mistConfiguration;
+            uniform vec4 param_fs_mistColor;
+            uniform vec3 param_fs_shadowmapParameters;
+            uniform lowp float param_fs_showShadows;
+
+            struct FsRasterLayerTile
+            {
+                highp vec4 transitionPhase;
+                highp vec4 texOffsetAndScale;
+                highp float texelSize;
+                lowp float isPremultipliedAlpha;
+                lowp float opacityFactor;
+                lowp sampler2D sampler;
+            };
+            %UnrolledPerRasterLayerParamsDeclarationCode%
+
+            void addExtraAlpha(inout lowp vec4 color, in lowp float alpha, in lowp float isPremultipliedAlpha)
+            {
+                lowp float colorAlpha = 1.0 - isPremultipliedAlpha + isPremultipliedAlpha * alpha;
+                color *= vec4(colorAlpha, colorAlpha, colorAlpha, alpha);
+            }
+
+            void mixColors(inout lowp vec4 destColor, in lowp vec4 srcColor)
+            {
+                destColor = destColor * (1.0 - srcColor.a) + srcColor * vec4(srcColor.a, srcColor.a, srcColor.a, 1.0);
+            }
+
+            void mixColors(inout lowp vec4 destColor, in lowp vec4 srcColor, in lowp float isPremultipliedAlpha)
+            {
+                lowp float srcColorMultiplier =
+                    isPremultipliedAlpha + (1.0 - isPremultipliedAlpha) * srcColor.a;
+                destColor *= 1.0 - srcColor.a;
+                destColor += srcColor * vec4(srcColorMultiplier, srcColorMultiplier, srcColorMultiplier, 1.0);
+            }
+
+            float getRandPixel(in vec2 pixCoords, in uint seed)
+            {
+                // Find the tile that owns the cell, wrapping at the edge of the world.
+                ivec2 cell = ivec2(floor(pixCoords));
+                int cellsPerTile = param_fs_windParticleGrid.z;
+                ivec2 tileOffset = ivec2(floor(vec2(cell) / float(cellsPerTile)));
+                uint packedTile = uint(param_fs_windParticleGrid.x);
+                uvec2 tile = uvec2(packedTile & 0xffu, packedTile >> 8u);
+                tile = (tile + uvec2(tileOffset)) & uint(param_fs_windParticleGrid.y);
+                uvec2 worldCell = tile * uint(cellsPerTile) + uvec2(cell - tileOffset * cellsPerTile);
+                // Mix the cell and animation seed, then select 2% of cells for particles.
+                uint hash = worldCell.x * 0x9e3779b9u + worldCell.y + seed * 0x85ebca6bu;
+                hash = (hash ^ (hash >> 16u)) * 0x85ebca6bu;
+                hash = (hash ^ (hash >> 13u)) * 0xc2b2ae35u;
+                return (hash ^ (hash >> 16u)) < 85899346u ? 1.0 : 0.0;
+            }
+
+            void getParticleColor(in vec2 coords, in vec2 windVector, in uint seed, out lowp vec4 color)
+            {
+                float windMagnitude = length(windVector);
+                vec2 shift = windMagnitude >= 0.5 ? windVector / windMagnitude : vec2(0.0);
+                vec2 center = coords + shift;
+                float nextPixel = 0.5 * getRandPixel(center, seed);
+                float prevPixel = getRandPixel(coords - shift, seed);
+                center = prevPixel > 0.0 ? coords - shift : center;
+                float actPixel = 0.8 * getRandPixel(coords, seed);
+                center = actPixel > 0.0 ? coords : center;
+                float alpha = max(max(actPixel, nextPixel), prevPixel);
+                vec2 norm = vec2(shift.y, -shift.x);
+                alpha *= clamp(1.0 - 2.0 * abs(dot(norm, coords - (floor(center) + 0.5))), 0.0, 1.0);
+                color = vec4(1.0, 1.0, 1.0, alpha);
+            }
+
+            #if TEXTURE_LOD_SUPPORTED
+            #define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D_LOD((layer).sampler, coords, v2f_mipmapLOD)
+            #else
+            #define SAMPLE_TEX(layer, coords) SAMPLE_TEXTURE_2D((layer).sampler, coords)
+            #endif
+        )GLSL"));
+
+        // PowerVR needs the texture fetches in a macro. GLSL 1.20 requires a single physical line.
+        // The weather texture uses 80% of each quadrant. Convert wind displacement back to tile units
+        // using 0.8 * 0.5 for the texture scale and 100 for TileSize3D.
+        static const QString transitionColorMacro = unindentShader(QStringLiteral(R"GLSL(
+            #define TRANS_COLOR(layer, texCoords, resultColor) do {
+                vec4 transitionPhase = (layer).transitionPhase;
+                vec4 texCoordsOffsetAndScale = (layer).texOffsetAndScale;
+                vec2 leftCoords = texCoords;
+                vec2 rightCoords;
+                lowp vec4 windColor = vec4(0.0);
+                float halfTexelSize = (layer).texelSize / 2.0;
+                leftCoords = leftCoords * 0.4 + 0.05;
+                leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);
+                leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);
+                rightCoords = leftCoords + 0.5;
+                lowp vec4 rightWindSample = SAMPLE_TEX(layer, rightCoords);
+                vec2 rightWind = (rightWindSample.rb + rightWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);
+                float factor = transitionPhase.y / (v2f_metersPerUnit * 250.0);
+                vec2 texShift = rightWind * texCoordsOffsetAndScale.zw * factor;
+                if (transitionPhase.z >= 0.0)
+                {
+                    uint seed = uint(transitionPhase.z);
+                    uint nextSeed = (seed + 1u) % 10u;
+                    float phase = fract(transitionPhase.z);
+                    float cellsPerTile = float(param_fs_windParticleGrid.z);
+                    vec2 tileCoords = (texCoords - texCoordsOffsetAndScale.xy) / texCoordsOffsetAndScale.zw;
+                    rightCoords.x -= 0.5;
+                    lowp vec4 leftWindSample = SAMPLE_TEX(layer, rightCoords);
+                    vec2 leftWind = (leftWindSample.rb + leftWindSample.ga * 255.0 - 8.0) * vec2(10.0, -10.0);
+                    vec2 windVector = mix(leftWind, rightWind, transitionPhase.x);
+                    vec2 windShift = windVector * (factor * transitionPhase.w / 0.4);
+                    vec2 leftCells = (tileCoords - windShift * phase) * cellsPerTile;
+                    vec2 rightCells = (tileCoords + windShift * (1.0 - phase)) * cellsPerTile;
+                    lowp vec4 tmpColor;
+                    lowp vec4 leftColor;
+                    lowp vec4 rightColor;
+                    getParticleColor(leftCells, windVector, seed, leftColor);
+                    getParticleColor(leftCells, windVector, nextSeed, tmpColor);
+                    leftColor = mix(tmpColor, leftColor, clamp(phase + 0.5, 0.0, 1.0));
+                    getParticleColor(rightCells, windVector, nextSeed, rightColor);
+                    getParticleColor(rightCells, windVector, (seed + 2u) % 10u, tmpColor);
+                    rightColor = mix(rightColor, tmpColor, clamp(phase - 0.5, 0.0, 1.0));
+                    windColor = mix(leftColor, rightColor, phase);
+                }
+                rightCoords = leftCoords;
+                rightCoords.x += 0.5;
+                leftCoords -= texShift * transitionPhase.x;
+                leftCoords.x = clamp(leftCoords.x, halfTexelSize, 0.5 - halfTexelSize);
+                leftCoords.y = clamp(leftCoords.y, halfTexelSize, 0.5 - halfTexelSize);
+                rightCoords += texShift * (1.0 - transitionPhase.x);
+                rightCoords.x = clamp(rightCoords.x, 0.5 + halfTexelSize, 1.0 - halfTexelSize);
+                rightCoords.y = clamp(rightCoords.y, halfTexelSize, 0.5 - halfTexelSize);
+                lowp vec4 texColorLeft = SAMPLE_TEX(layer, leftCoords);
+                lowp vec4 texColorRight = SAMPLE_TEX(layer, rightCoords);
+                lowp vec4 texColor = mix(texColorLeft, texColorRight, clamp(transitionPhase.x, 0.0, 1.0));
+                resultColor = vec4(mix(texColor.rgb, windColor.rgb, windColor.a), texColor.a);
+            } while (false)
+        )GLSL")).remove(QLatin1Char('\n'));
+        fragmentShader.append(transitionColorMacro);
+
+        fragmentShader.append(unindentShader(QStringLiteral(R"GLSL(
+            %ShadowFragmentShader%
+            void main()
+            {
+                if (param_fs_shadowmapParameters.x > 0.5)
+                {
+                    FRAGMENT_COLOR_OUTPUT = vec4(0.0);
+                    return;
+                }
+                lowp vec4 finalColor;
+
+                // Accuracy circle
+                lowp vec4 circle = param_fs_myLocationColor;
+                vec3 vMyToPos = v2f_position - param_fs_myLocation.xyz;
+                float dist = length(vMyToPos);
+                float fdist = min(pow(min(dist / param_fs_myLocation.w, 1.0), 100.0), 1.0);
+                circle.a = (1.0 - fdist) * (1.0 + 2.0 * fdist) * circle.a;
+
+                // Heading sector
+                lowp vec4 sector = param_fs_myLocationColor;
+                float fdir = dot(vMyToPos / dist, param_fs_myDirection.xyz);
+                fdir = pow(min(max(fdir / 0.7071, 0.0), 1.0), 10.0);
+                sector.a = dist >= param_fs_myDirection.w ? 0.0 : fdir * (1.0 - dist / param_fs_myDirection.w);
+            %GridsInFragmentShader_3%
+                // Mist
+                lowp vec4 mistColor = param_fs_mistColor;
+                vec3 infrontPosition = v2f_position;
+                infrontPosition.xz = v2f_position.xz * param_fs_mistConfiguration.xy;
+                infrontPosition.xz = v2f_position.xz - (infrontPosition.x + infrontPosition.z) * param_fs_mistConfiguration.xy;
+                float toFog = param_fs_mistConfiguration.z - distance(infrontPosition, param_fs_worldCameraPosition.xyz);
+                float expScale = (3.0 - param_fs_mistColor.w) / param_fs_mistConfiguration.w;
+                float expOffset = 2.354 - param_fs_mistColor.w * 0.5;
+                float farMist = max(0.0, expOffset - toFog * expScale);
+                farMist = clamp(1.0 - 1.0 / exp(farMist * farMist), 0.0, 1.0);
+                float globeMist = 1.0 - dot(v2f_normal, normalize(param_fs_worldCameraPosition.xyz));
+                float mistFactor = min(param_fs_worldCameraPosition.w * 1.5, 1.0);
+                mistColor.a = mix(globeMist * globeMist * globeMist, farMist, mistFactor * mistFactor * mistFactor);
+
+                // Always process the first layer and convert its color to premultiplied alpha.
+                if (param_fs_rasterTileLayer_0.transitionPhase.x >= 0.0)
+                    TRANS_COLOR(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0, finalColor);
+                else
+                    finalColor = SAMPLE_TEX(param_fs_rasterTileLayer_0, v2f_texCoordsPerLayer_0);
+                addExtraAlpha(finalColor, param_fs_rasterTileLayer_0.opacityFactor,
+                    param_fs_rasterTileLayer_0.isPremultipliedAlpha);
+                lowp float firstLayerColorFactor = param_fs_rasterTileLayer_0.isPremultipliedAlpha +
+                    (1.0 - param_fs_rasterTileLayer_0.isPremultipliedAlpha) * finalColor.a;
+                finalColor *= vec4(firstLayerColorFactor, firstLayerColorFactor, firstLayerColorFactor, 1.0);
+                lowp vec4 firstColor = mix(vec4(param_fs_backgroundColor.rgb, 1.0), finalColor, finalColor.a);
+                firstColor.a = 1.0;
+                finalColor = mix(firstColor, finalColor, param_fs_blendingEnabled);
+            %UnrolledPerRasterLayerProcessingCode%
+                float sunlight = dot(normalize(v2f_normal), -param_fs_hillshade.xyz);
+                float hsFactor = 0.0;
+                bool withHillshade = param_fs_hillshade.w > 0.0;
+            %HillshadeInFragmentShader_2%
+        )GLSL")));
+
 #if 0
-            //   NOTE: Useful for debugging mipmap levels
-            "    {                                                                                                              ""\n"
-            "        vec4 mipmapDebugColor;                                                                                     ""\n"
-            "        mipmapDebugColor.a = 1.0;                                                                                  ""\n"
-            "        float value = v2f_mipmapLOD;                                                                               ""\n"
-            //"        float value = textureQueryLod(param_vs_rasterTileLayer[0].sampler, v2f_texCoordsPerLayer[0]).x;          ""\n"
-            "        mipmapDebugColor.r = clamp(value, 0.0, 1.0);                                                               ""\n"
-            "        value -= 1.0;                                                                                              ""\n"
-            "        mipmapDebugColor.g = clamp(value, 0.0, 1.0);                                                               ""\n"
-            "        value -= 1.0;                                                                                              ""\n"
-            "        mipmapDebugColor.b = clamp(value, 0.0, 1.0);                                                               ""\n"
-            "        finalColor = mix(finalColor, mipmapDebugColor, 0.5);                                                       ""\n"
-            "    }                                                                                                              ""\n"
+        fragmentShader.append(unindentShader(QStringLiteral(R"GLSL(
+                // Visualize mipmap levels.
+                {
+                    vec4 mipmapDebugColor;
+                    mipmapDebugColor.a = 1.0;
+                    float value = v2f_mipmapLOD;
+                    // float value = textureQueryLod(param_vs_rasterTileLayer[0].sampler, v2f_texCoordsPerLayer[0]).x;
+                    mipmapDebugColor.r = clamp(value, 0.0, 1.0);
+                    value -= 1.0;
+                    mipmapDebugColor.g = clamp(value, 0.0, 1.0);
+                    value -= 1.0;
+                    mipmapDebugColor.b = clamp(value, 0.0, 1.0);
+                    finalColor = mix(finalColor, mipmapDebugColor, 0.5);
+                }
+        )GLSL")));
 #endif
-            "                                                                                                                   ""\n"
-            "    if (param_fs_lastBatch > 0.0)                                                                                  ""\n"
-            "    {                                                                                                              ""\n"
-            "        bool withShadows = param_fs_showShadows > 0.0 && param_fs_shadowmapParameters.y < 1.0;                     ""\n"
-            "        if (withShadows || withHillshade)                                                                          ""\n"
-            "        {                                                                                                          ""\n"
-            "            float a;                                                                                               ""\n"
-            "            if (withShadows)                                                                                       ""\n"
-            "            {                                                                                                      ""\n"
-            "                bool isLit = sunlight > 0.0;                                                                       ""\n"
-            "                float shadow = inShadow(0.0, isLit);                                                               ""\n"
-            "                if (param_fs_shadowmapParameters.z > 0.0 && param_fs_shadowmapParameters.z < 1.0)                  ""\n"
-            "                    shadow = max(shadow, inShadow(1.0, isLit) * param_fs_shadowmapParameters.z);                   ""\n"
-            "                shadow *= 0.4;                                                                                     ""\n"
-            "                float hillshade = hsFactor * param_fs_hillshade.w;                                                 ""\n"
-            "                if (!withHillshade)                                                                                ""\n"
-            "                    hillshade = min((0.7 - sunlight) / (sunlight < 0.7 ? 0.7 : 1.5), 1.0) * 0.4;                   ""\n"
-            "                a = shadow > 0.0 ? max(shadow, hillshade) : hillshade;                                             ""\n"
-            "            }                                                                                                      ""\n"
-            "            else                                                                                                   ""\n"
-            "                a = hsFactor * param_fs_hillshade.w;                                                               ""\n"
-            "            if (withHillshade)                                                                                     ""\n"
-            "            {                                                                                                      ""\n"
-            "                float q = 1.0 - clamp(-param_fs_hillshade.y, 0.0, 1.0);                                            ""\n"
-            "                q *= q;                                                                                            ""\n"
-            "                float distFactor = param_fs_worldCameraPosition.w * param_fs_worldCameraPosition.w;                ""\n"
-            "                a *= mix(1.0, 1.0 - q, distFactor);                                                                ""\n"
-            "                a += mix(0.0, q * q * q * q * 0.4, distFactor);                                                    ""\n"
-            "            }                                                                                                      ""\n"
-            "            vec4 shadowColor = a < 0.0 ? vec4(1.0, 1.0, 1.0, -a) : vec4(0.0, 0.0, 0.0, a);                         ""\n"
-            "            mixColors(finalColor, shadowColor);                                                                    ""\n"
-            "        }                                                                                                          ""\n"
-            "    }                                                                                                              ""\n"));
-        const auto& gridsInFragmentShader_4 = QStringLiteral(
-            "    mixColors(finalColor, secondaryColor * param_fs_lastBatch);                                                    ""\n"
-            "    mixColors(finalColor, primaryColor * param_fs_lastBatch);                                                      ""\n");
-        fragmentShader.append(QStringLiteral(
-            "%GridsInFragmentShader_4%                                                                                          ""\n"
-            "    mixColors(finalColor, circle * param_fs_lastBatch);                                                            ""\n"
-            "    mixColors(finalColor, sector * param_fs_lastBatch);                                                            ""\n"
-            "    mixColors(finalColor, mistColor * param_fs_lastBatch);                                                         ""\n"
-            "    mixColors(finalColor, vec4(param_fs_backgroundColor.rgb, 1.0 - v2f_colorIntensity) * param_fs_lastBatch);      ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = finalColor;                                                                            ""\n"
-            "}                                                                                                                  ""\n"));
-        const auto& fragmentShader_perRasterLayer = QString::fromLatin1(
-            "    {                                                                                                              ""\n"
-            "        lowp vec4 tc;                                                                                              ""\n"
-            "        if (param_fs_rasterTileLayer_%rasterLayerIndex%.transitionPhase.x >= 0.0)                                  ""\n"
-            "            TRANS_COLOR(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%, tc);""\n"
-            "        else                                                                                                       ""\n"
-            "            tc = SAMPLE_TEX(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%);""\n"
-            "        addExtraAlpha(tc, param_fs_rasterTileLayer_%rasterLayerIndex%.opacityFactor,                               ""\n"
-            "            param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);                                     ""\n"
-            "        mixColors(finalColor, tc, param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);               ""\n"
-            "    }                                                                                                              ""\n");
-        const auto& fragmentShader_perRasterLayerTexCoordsDeclaration = QString::fromLatin1(
-            "PARAM_INPUT highp vec2 v2f_texCoordsPerLayer_%rasterLayerIndex%;                                                   ""\n");
-        const auto& fragmentShader_perRasterLayerParamsDeclaration = QString::fromLatin1(
-            "uniform FsRasterLayerTile param_fs_rasterTileLayer_%rasterLayerIndex%;                                             ""\n");
+
+        fragmentShader.append(unindentShader(QStringLiteral(R"GLSL(
+                if (param_fs_lastBatch > 0.0)
+                {
+                    bool withShadows = param_fs_showShadows > 0.0 && param_fs_shadowmapParameters.y < 1.0;
+                    if (withShadows || withHillshade)
+                    {
+                        float a;
+                        if (withShadows)
+                        {
+                            bool isLit = sunlight > 0.0;
+                            float shadow = getSunShadow(isLit, param_fs_shadowmapParameters.y, param_fs_shadowmapParameters.z);
+                            shadow *= 0.4;
+                            float hillshade = hsFactor * param_fs_hillshade.w;
+                            if (!withHillshade)
+                                hillshade = min((0.7 - sunlight) / (sunlight < 0.7 ? 0.7 : 1.5), 1.0) * 0.4;
+                            a = shadow > 0.0 ? max(shadow, hillshade) : hillshade;
+                        }
+                        else
+                            a = hsFactor * param_fs_hillshade.w;
+                        if (withHillshade)
+                        {
+                            float q = 1.0 - clamp(-param_fs_hillshade.y, 0.0, 1.0);
+                            q *= q;
+                            float distFactor = param_fs_worldCameraPosition.w * param_fs_worldCameraPosition.w;
+                            a *= mix(1.0, 1.0 - q, distFactor);
+                            a += mix(0.0, q * q * q * q * 0.4, distFactor);
+                        }
+                        vec4 shadowColor = a < 0.0 ? vec4(1.0, 1.0, 1.0, -a) : vec4(0.0, 0.0, 0.0, a);
+                        mixColors(finalColor, shadowColor);
+                    }
+                }
+            %GridsInFragmentShader_4%
+                mixColors(finalColor, circle * param_fs_lastBatch);
+                mixColors(finalColor, sector * param_fs_lastBatch);
+                mixColors(finalColor, mistColor * param_fs_lastBatch);
+                mixColors(finalColor, vec4(param_fs_backgroundColor.rgb, 1.0 - v2f_colorIntensity) * param_fs_lastBatch);
+                FRAGMENT_COLOR_OUTPUT = finalColor;
+            }
+        )GLSL")));
+
+        static const QString hillshadeInFragmentShader_1 = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_FLAT_INPUT highp vec2 v2f_hsTL;
+            PARAM_FLAT_INPUT highp vec2 v2f_hsTR;
+            PARAM_FLAT_INPUT highp vec2 v2f_hsBL;
+            PARAM_FLAT_INPUT highp vec2 v2f_hsBR;
+            PARAM_FLAT_INPUT highp vec2 v2f_hsCoordsDir;
+            PARAM_INPUT highp vec2 v2f_hsCoords;
+            uniform float param_fs_elevation_scale;
+        )GLSL"));
+
+        static const QString hillshadeInFragmentShader_2 = unindentShader(QStringLiteral(R"GLSL(
+                if (param_fs_lastBatch > 0.0 && withHillshade)
+                {
+            #if __VERSION__ >= 140
+                    vec2 c = v2f_hsCoords;
+                    c.x = v2f_hsCoordsDir.x < 0.0 ? 1.0 - c.x : c.x;
+                    c.y = v2f_hsCoordsDir.y < 0.0 ? 1.0 - c.y : c.y;
+                    vec2 slopes = 2.0 * tan(mix(mix(v2f_hsTL, v2f_hsTR, c.x), mix(v2f_hsBL, v2f_hsBR, c.x), c.y));
+            #else
+                    vec2 slopes = 2.0 * tan(v2f_hsTL);
+            #endif
+                    float M_PI = 3.1415926535897932384626433832795;
+                    float lsl = length(slopes);
+                    vec3 hillshadeNormal = normalize(vec3(slopes.x, 1.0, -slopes.y));
+                    float sunFactor = dot(hillshadeNormal, -param_fs_hillshade.xyz);
+                    float hsLight = sunlight;
+                    if (abs(param_fs_elevation_scale) > 0.0)
+                    {
+                        hsLight = sunFactor * (1.0 - atan(lsl) / M_PI);
+                        sunlight = sunFactor;
+                    }
+                    hsFactor = min((0.7 - hsLight) / (hsLight < 0.7 ? 0.7 : 1.5), 1.0);
+                }
+        )GLSL"));
+
+        static const QString gridsInFragmentShader_1 = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT highp vec4 v2f_primaryLocation;
+            PARAM_INPUT highp vec4 v2f_secondaryLocation;
+        )GLSL"));
+
+        static const QString gridsInFragmentShader_2 = unindentShader(QStringLiteral(R"GLSL(
+            uniform vec4 param_fs_gridParameters;
+            uniform lowp vec4 param_fs_primaryGridColor;
+            uniform lowp vec4 param_fs_secondaryGridColor;
+        )GLSL"));
+
+        static const QString gridsInFragmentShader_3 = unindentShader(QStringLiteral(R"GLSL(
+                lowp vec4 primaryColor = param_fs_primaryGridColor;
+                primaryColor *= v2f_primaryLocation.x > -1e30 && v2f_primaryLocation.x < 1e30 ? 1.0 : 0.0;
+                primaryColor *= v2f_primaryLocation.y > -1e30 && v2f_primaryLocation.y < 1e30 ? 1.0 : 0.0;
+                vec2 c = fract(v2f_primaryLocation.xy / param_fs_gridParameters.x);
+                vec2 d = fract(v2f_primaryLocation.zw / param_fs_gridParameters.x);
+                d = vec2(abs(c.x - d.x) < 0.1 ? (c.x + d.x) / 2.0 : c.x, abs(c.y - d.y) < 0.1 ? (c.y + d.y) / 2.0 : c.y);
+                vec2 limit;
+                limit.x = length(vec2(dFdx(v2f_primaryLocation.z), dFdy(v2f_primaryLocation.z)));
+                limit.y = length(vec2(dFdx(v2f_primaryLocation.w), dFdy(v2f_primaryLocation.w)));
+                primaryColor *= limit.x > -1e30 && limit.x < 1e30 ? 1.0 : 0.0;
+                primaryColor *= limit.y > -1e30 && limit.y < 1e30 ? 1.0 : 0.0;
+                limit /= param_fs_gridParameters.x;
+                vec2 n = limit * param_fs_gridParameters.y;
+                vec2 f = limit * (param_fs_gridParameters.y + 1.0);
+                lowp vec4 halfColor = primaryColor;
+                lowp float halfAlfa = halfColor.a / 2.0;
+                halfColor.a = halfAlfa;
+                primaryColor = d.x > f.x && d.x < 1.0 - f.x && d.y > f.y && d.y < 1.0 - f.y ? vec4(0.0) : halfColor;
+                primaryColor.a += d.x > n.x && d.x < 1.0 - n.x && d.y > n.y && d.y < 1.0 - n.y ? 0.0 : halfAlfa;
+                lowp vec4 secondaryColor = param_fs_secondaryGridColor;
+                secondaryColor *= v2f_secondaryLocation.x > -1e30 && v2f_secondaryLocation.x < 1e30 ? 1.0 : 0.0;
+                secondaryColor *= v2f_secondaryLocation.y > -1e30 && v2f_secondaryLocation.y < 1e30 ? 1.0 : 0.0;
+                c = fract(v2f_secondaryLocation.xy / param_fs_gridParameters.z);
+                d = fract(v2f_secondaryLocation.zw / param_fs_gridParameters.z);
+                d = vec2(abs(c.x - d.x) < 0.1 ? (c.x + d.x) / 2.0 : c.x, abs(c.y - d.y) < 0.1 ? (c.y + d.y) / 2.0 : c.y);
+                limit.x = length(vec2(dFdx(v2f_secondaryLocation.z), dFdy(v2f_secondaryLocation.z)));
+                limit.y = length(vec2(dFdx(v2f_secondaryLocation.w), dFdy(v2f_secondaryLocation.w)));
+                secondaryColor *= limit.x > -1e30 && limit.x < 1e30 ? 1.0 : 0.0;
+                secondaryColor *= limit.y > -1e30 && limit.y < 1e30 ? 1.0 : 0.0;
+                limit /= param_fs_gridParameters.z;
+                n = limit * param_fs_gridParameters.w;
+                f = limit * (param_fs_gridParameters.w + 1.0);
+                halfColor = secondaryColor;
+                halfAlfa = halfColor.a / 2.0;
+                halfColor.a = halfAlfa;
+                secondaryColor = d.x > f.x && d.x < 1.0 - f.x && d.y > f.y && d.y < 1.0 - f.y ? vec4(0.0) : halfColor;
+                secondaryColor.a += d.x > n.x && d.x < 1.0 - n.x && d.y > n.y && d.y < 1.0 - n.y ? 0.0 : halfAlfa;
+                secondaryColor.a = primaryColor.a < param_fs_primaryGridColor.a ? secondaryColor.a : 0.0;
+                float dF = distance(param_fs_worldCameraPosition.xyz, v2f_position) / length(param_fs_worldCameraPosition.xyz);
+                float aF = 3.0 - clamp(dF, 2.0, 3.0);
+                primaryColor.a *= aF;
+                secondaryColor.a *= aF;
+        )GLSL"));
+
+        static const QString gridsInFragmentShader_4 = unindentShader(QStringLiteral(R"GLSL(
+                mixColors(finalColor, secondaryColor * param_fs_lastBatch);
+                mixColors(finalColor, primaryColor * param_fs_lastBatch);
+        )GLSL"));
+
+        static const QString fragmentShader_perRasterLayer = unindentShader(QStringLiteral(R"GLSL(
+                {
+                    lowp vec4 tc;
+                    if (param_fs_rasterTileLayer_%rasterLayerIndex%.transitionPhase.x >= 0.0)
+                        TRANS_COLOR(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%, tc);
+                    else
+                        tc = SAMPLE_TEX(param_fs_rasterTileLayer_%rasterLayerIndex%, v2f_texCoordsPerLayer_%rasterLayerIndex%);
+                    addExtraAlpha(tc, param_fs_rasterTileLayer_%rasterLayerIndex%.opacityFactor,
+                        param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);
+                    mixColors(finalColor, tc, param_fs_rasterTileLayer_%rasterLayerIndex%.isPremultipliedAlpha);
+                }
+        )GLSL"));
+
+        static const QString fragmentShader_perRasterLayerTexCoordsDeclaration = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT highp vec2 v2f_texCoordsPerLayer_%rasterLayerIndex%;)GLSL"));
+
+        static const QString fragmentShader_perRasterLayerParamsDeclaration = unindentShader(QStringLiteral(R"GLSL(
+            uniform FsRasterLayerTile param_fs_rasterTileLayer_%rasterLayerIndex%;)GLSL"));
 
         // Prepare vertex shader
         auto preprocessedVertexShader = vertexShader;
@@ -1527,6 +1458,8 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
             preprocessedVertexShader.replace("%GridsInVertexShader_2%", emptyString);
             preprocessedVertexShader.replace("%GridsInVertexShader_3%", emptyString);
         }
+        preprocessedVertexShader.replace("%ElevationVertexShader%", elevationVertexShader);
+        preprocessedVertexShader.replace("%ShadowVertexShader%", shadowVertexShader);
         preprocessedVertexShader.replace("%HeixelsPerTileSide%",
             QString::number(AtlasMapRenderer::HeixelsPerTileSide - 1));
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
@@ -1534,6 +1467,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
 
         // Prepare fragment shader
         auto preprocessedFragmentShader = fragmentShader;
+        preprocessedFragmentShader.replace("%ShadowFragmentShader%", shadowFragmentShader);
         QString preprocessedFragmentShader_UnrolledPerRasterLayerTexCoordsDeclarationCode;
         QString preprocessedFragmentShader_UnrolledPerRasterLayerParamsDeclarationCode;
         QString preprocessedFragmentShader_UnrolledPerRasterLayerProcessingCode;
@@ -1565,7 +1499,7 @@ bool OsmAnd::AtlasMapRendererMapLayersStage_OpenGL::initializeRasterLayersProgra
         if ((programFeatures & RenderingFeatures::Hillshade) > 0)
         {
             preprocessedFragmentShader.replace("%HillshadeInFragmentShader_1%", hillshadeInFragmentShader_1);
-            preprocessedFragmentShader.replace("%HillshadeInFragmentShader_2%", HillshadeInFragmentShader_2);
+            preprocessedFragmentShader.replace("%HillshadeInFragmentShader_2%", hillshadeInFragmentShader_2);
         }
         else
         {

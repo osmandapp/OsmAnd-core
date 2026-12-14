@@ -927,88 +927,72 @@ void OsmAnd::GPUAPI_OpenGL2plus::preprocessShader(QString& code)
     QString shaderHeader;
     if (glslVersion >= 330)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 330 core                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT in                                                                                                   ""\n"
-            "#define PARAM_OUTPUT out                                                                                           ""\n"
-            "#define PARAM_INPUT in                                                                                             ""\n"
-            "#define PARAM_FLAT_OUTPUT flat out                                                                                 ""\n"
-            "#define PARAM_FLAT_INPUT flat in                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture                                                                                  ""\n"
-            "#define SAMPLE_TEXTURE_2D_SHADOW texture                                                                           ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD textureLod                                                                           ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 330 core
+
+            #define INPUT in
+            #define PARAM_OUTPUT out
+            #define PARAM_INPUT in
+            #define PARAM_FLAT_OUTPUT flat out
+            #define PARAM_FLAT_INPUT flat in
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture
+            #define SAMPLE_TEXTURE_2D_SHADOW texture
+            #define SAMPLE_TEXTURE_2D_LOD textureLod
+        )GLSL"));
     }
     else if (glslVersion >= 140)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 140                                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT in                                                                                                   ""\n"
-            "#define PARAM_OUTPUT out                                                                                           ""\n"
-            "#define PARAM_INPUT in                                                                                             ""\n"
-            "#define PARAM_FLAT_OUTPUT flat out                                                                                 ""\n"
-            "#define PARAM_FLAT_INPUT flat in                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture2D                                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D_SHADOW texture                                                                           ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD texture2DLod                                                                         ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 140
+
+            #define INPUT in
+            #define PARAM_OUTPUT out
+            #define PARAM_INPUT in
+            #define PARAM_FLAT_OUTPUT flat out
+            #define PARAM_FLAT_INPUT flat in
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture2D
+            #define SAMPLE_TEXTURE_2D_SHADOW texture
+            #define SAMPLE_TEXTURE_2D_LOD texture2DLod
+        )GLSL"));
     }
     else if (glslVersion >= 130)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 130                                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT in                                                                                                   ""\n"
-            "#define PARAM_OUTPUT out                                                                                           ""\n"
-            "#define PARAM_INPUT in                                                                                             ""\n"
-            "#define PARAM_FLAT_OUTPUT out                                                                                      ""\n"
-            "#define PARAM_FLAT_INPUT in                                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture2D                                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D_SHADOW texture                                                                           ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD texture2DLod                                                                         ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 130
+
+            #define INPUT in
+            #define PARAM_OUTPUT out
+            #define PARAM_INPUT in
+            #define PARAM_FLAT_OUTPUT out
+            #define PARAM_FLAT_INPUT in
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture2D
+            #define SAMPLE_TEXTURE_2D_SHADOW texture
+            #define SAMPLE_TEXTURE_2D_LOD texture2DLod
+        )GLSL"));
     }
     else if (glslVersion >= 110)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 110                                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT attribute                                                                                            ""\n"
-            "#define PARAM_OUTPUT varying                                                                                       ""\n"
-            "#define PARAM_INPUT varying                                                                                        ""\n"
-            "#define PARAM_FLAT_OUTPUT varying                                                                                  ""\n"
-            "#define PARAM_FLAT_INPUT varying                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Precision specifying is not supported
-            "#define highp                                                                                                      ""\n"
-            "#define mediump                                                                                                    ""\n"
-            "#define lowp                                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture2D                                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D_SHADOW(sampler, position) shadow2D(sampler, position).r                                    ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD texture2DLod                                                                         ""\n"
-            "                                                                                                                   ""\n");
+        // GLSL 1.10 does not support precision qualifiers.
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 110
+
+            #define INPUT attribute
+            #define PARAM_OUTPUT varying
+            #define PARAM_INPUT varying
+            #define PARAM_FLAT_OUTPUT varying
+            #define PARAM_FLAT_INPUT varying
+
+            #define highp
+            #define mediump
+            #define lowp
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture2D
+            #define SAMPLE_TEXTURE_2D_SHADOW(sampler, position) shadow2D(sampler, position).r
+            #define SAMPLE_TEXTURE_2D_LOD texture2DLod
+        )GLSL"));
     }
     else
     {
@@ -1033,11 +1017,11 @@ void OsmAnd::GPUAPI_OpenGL2plus::preprocessVertexShader(QString& code)
     }
     else if (glslVersion >= 110)
     {
-        shaderHeader = QStringLiteral(
-            "#ifdef GL_EXT_gpu_shader4                                                                                          ""\n"
-            "#extension GL_EXT_gpu_shader4 : require                                                                            ""\n"
-            "#endif // GL_EXT_gpu_shader4                                                                                       ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifdef GL_EXT_gpu_shader4
+            #extension GL_EXT_gpu_shader4 : require
+            #endif // GL_EXT_gpu_shader4
+        )GLSL"));
     }
     else
     {
@@ -1057,28 +1041,25 @@ void OsmAnd::GPUAPI_OpenGL2plus::preprocessFragmentShader(
     QString shaderHeader;
     if (glslVersion >= 130)
     {
-        shaderHeader = QStringLiteral(
-            // Fragment shader output declaration
-            "#define FRAGMENT_COLOR_OUTPUT out_FragColor                                                                        ""\n"
-            "out %FragmentTypePrecision% %FragmentTypePrefix%vec4 out_FragColor;                                                ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #define FRAGMENT_COLOR_OUTPUT out_FragColor
+            out %FragmentTypePrecision% %FragmentTypePrefix%vec4 out_FragColor;
+        )GLSL"));
     }
     else if (glslVersion >= 110)
     {
         assert(fragmentTypePrefix.isEmpty());
         assert(fragmentTypePrecision.isEmpty());
-        shaderHeader = QStringLiteral(
-            // Make some extensions required
-            "#ifdef GL_ARB_shader_texture_lod                                                                                   ""\n"
-            "#extension GL_ARB_shader_texture_lod : require                                                                     ""\n"
-            "#endif // GL_ARB_shader_texture_lod                                                                                ""\n"
-            "#ifdef GL_EXT_gpu_shader4                                                                                          ""\n"
-            "#extension GL_EXT_gpu_shader4 : require                                                                            ""\n"
-            "#endif // GL_EXT_gpu_shader4                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // Fragment shader output declaration
-            "#define FRAGMENT_COLOR_OUTPUT gl_FragColor                                                                         ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifdef GL_ARB_shader_texture_lod
+            #extension GL_ARB_shader_texture_lod : require
+            #endif // GL_ARB_shader_texture_lod
+            #ifdef GL_EXT_gpu_shader4
+            #extension GL_EXT_gpu_shader4 : require
+            #endif // GL_EXT_gpu_shader4
+
+            #define FRAGMENT_COLOR_OUTPUT gl_FragColor
+        )GLSL"));
     }
     else
     {

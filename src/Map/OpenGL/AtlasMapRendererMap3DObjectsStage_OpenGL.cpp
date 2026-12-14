@@ -25,122 +25,57 @@ using namespace OsmAnd;
 
 namespace
 {
-    const QString vertexShaderBase = QString(R"(
-            INPUT ivec2 in_vs_location31;
-            INPUT vec2 in_vs_heights;
-            
-            %ColorInOutDeclaration%
-            %ShadowVertexDeclaration%
-            
-            uniform mat4 param_vs_mPerspectiveProjectionView;
-            uniform vec4 param_vs_resultScale;
-            uniform ivec2 param_vs_target31;
-            uniform int param_vs_zoomLevel;
-            uniform float param_vs_metersPerUnit;
-            uniform float param_vs_zScaleFactor;
-            
-            const int MAX_TILE_NUMBER = (1 << 31) - 1;
-            const int MIDDLE_TILE_NUMBER = MAX_TILE_NUMBER / 2 + 1;
-            
-            ivec2 shortestVector31(ivec2 p0, ivec2 p1)
-            {
-                ivec2 offset = p1 - p0;
-                ivec2 signOffset = sign(offset);
-                ivec2 absOffset = abs(offset);
-                
-                ivec2 needsCorrection = ivec2(
-                    absOffset.x >= MIDDLE_TILE_NUMBER ? 1 : 0,
-                    absOffset.y >= MIDDLE_TILE_NUMBER ? 1 : 0
-                );
-                
-                offset.x = offset.x - signOffset.x * needsCorrection.x * (MAX_TILE_NUMBER + 1);
-                offset.y = offset.y - signOffset.y * needsCorrection.y * (MAX_TILE_NUMBER + 1);
-                
-                return offset;
-            }
+    const QString vertexShaderBase = unindentShader(QStringLiteral(R"GLSL(
+        INPUT ivec2 in_vs_location31;
+        INPUT vec2 in_vs_heights;
+        %ColorInOutDeclaration%
+        uniform mat4 param_vs_mPerspectiveProjectionView;
+        uniform vec4 param_vs_resultScale;
+        uniform ivec2 param_vs_target31;
+        uniform int param_vs_zoomLevel;
+        uniform float param_vs_metersPerUnit;
+        uniform float param_vs_zScaleFactor;
+        %ShadowVertexShader%
+        const int MAX_TILE_NUMBER = (1 << 31) - 1;
+        const int MIDDLE_TILE_NUMBER = MAX_TILE_NUMBER / 2 + 1;
 
-            void main()
-            {
-                float vertexHeight = in_vs_heights.x / param_vs_metersPerUnit;
-                float terrainElevation = in_vs_heights.y * param_vs_zScaleFactor / param_vs_metersPerUnit;
-                float elevation = terrainElevation + vertexHeight;
-        
-                ivec2 offset31 = shortestVector31(param_vs_target31, in_vs_location31);
-                float tileFactor = 100.0 / float(1 << (31 - param_vs_zoomLevel));
-                vec2 offsetFromTarget = vec2(offset31) * tileFactor;
-                vec3 worldPos = vec3(offsetFromTarget.x, elevation, offsetFromTarget.y);
+        ivec2 shortestVector31(ivec2 p0, ivec2 p1)
+        {
+            ivec2 offset = p1 - p0;
+            ivec2 signOffset = sign(offset);
+            ivec2 absOffset = abs(offset);
 
-                %ColorCalculation%
-                %ShadowVertexCalculation%
-                
-                vec4 v = param_vs_mPerspectiveProjectionView * vec4(worldPos, 1.0);
-                gl_Position = v * param_vs_resultScale;
-            }
-        )");
+            ivec2 needsCorrection = ivec2(
+                absOffset.x >= MIDDLE_TILE_NUMBER ? 1 : 0,
+                absOffset.y >= MIDDLE_TILE_NUMBER ? 1 : 0
+            );
 
-    const QString shadowVertexDeclaration = QString(R"(
-            uniform mat4 param_vs_mDirectSunlightProjection;
-            PARAM_OUTPUT highp vec4 v2f_shadowPosition;
-        )");
+            offset.x = offset.x - signOffset.x * needsCorrection.x * (MAX_TILE_NUMBER + 1);
+            offset.y = offset.y - signOffset.y * needsCorrection.y * (MAX_TILE_NUMBER + 1);
 
-    const QString shadowVertexCalculation = QString(R"(
-                v2f_shadowPosition = param_vs_mDirectSunlightProjection * vec4(worldPos, 1.0);
-                v2f_shadowPosition.y *= param_vs_resultScale.y;
-        )");
+            return offset;
+        }
 
-    const QString shadowFragmentShader = QString(R"(
-            PARAM_INPUT highp vec4 v2f_shadowPosition;
-            uniform highp sampler2DShadow param_fs_shadowmap;
-            uniform highp float param_fs_shadowmapTexelSize;
+        void main()
+        {
+            float vertexHeight = in_vs_heights.x / param_vs_metersPerUnit;
+            float terrainElevation = in_vs_heights.y * param_vs_zScaleFactor / param_vs_metersPerUnit;
+            float elevation = terrainElevation + vertexHeight;
 
-            float sampleShadowmap(highp vec3 p, float part)
-            {
-                highp float halfTexelSize = param_fs_shadowmapTexelSize * 0.5;
-                p.xy = clamp(p.xy, vec2(halfTexelSize), vec2(1.0 - halfTexelSize));
-                p.y = (p.y + part) / 2.0;
-                p.z = clamp(p.z, 0.0, 1.0 - 1e-5);
-                return SAMPLE_TEXTURE_2D_SHADOW(param_fs_shadowmap, p);
-            }
+            ivec2 offset31 = shortestVector31(param_vs_target31, in_vs_location31);
+            float tileFactor = 100.0 / float(1 << (31 - param_vs_zoomLevel));
+            vec2 offsetFromTarget = vec2(offset31) * tileFactor;
+            vec3 worldPos = vec3(offsetFromTarget.x, elevation, offsetFromTarget.y);
+        %ColorCalculation%
+        %ShadowVertexCalculation%
+            vec4 v = param_vs_mPerspectiveProjectionView * vec4(worldPos, 1.0);
+            gl_Position = v * param_vs_resultScale;
+        }
+    )GLSL"));
 
-            float inShadow(float part, bool isLit)
-            {
-                highp vec3 p = v2f_shadowPosition.xyz / max(v2f_shadowPosition.w, 1e-8);
-                p = p * 0.5 + 0.5;
-                highp vec3 dx = dFdx(p);
-                highp vec3 dy = dFdy(p);
-                if (v2f_shadowPosition.w <= 0.0 || !all(greaterThanEqual(p, vec3(0.0))) ||
-                    !all(lessThanEqual(p, vec3(1.0))))
-                    return 0.0;
-
-                p.z -= 1e-5;
-                highp vec3 plane = cross(dx, dy);
-                if (plane.z < 0.0 && !isLit)
-                    return 1.0;
-                highp float scale = dot(dx.xy, dx.xy) + dot(dy.xy, dy.xy);
-                if (!(scale > 0.0 && abs(plane.z) > 1e-4 * scale))
-                    return sampleShadowmap(p, part);
-                highp vec2 gradient = -plane.xy / plane.z;
-                if (!all(lessThan(abs(gradient), vec2(1e20))))
-                    return sampleShadowmap(p, part);
-
-                p.z -= min(dot(abs(gradient), vec2(param_fs_shadowmapTexelSize)), param_fs_shadowmapTexelSize);
-
-                float shadow = 0.0;
-                for (int y = -1; y <= 1; y++)
-                {
-                    for (int x = -1; x <= 1; x++)
-                    {
-                        highp vec2 offset = vec2(float(x), float(y)) * param_fs_shadowmapTexelSize;
-                        highp float depthCorrection = clamp(dot(gradient, offset),
-                            -param_fs_shadowmapTexelSize, param_fs_shadowmapTexelSize);
-                        highp float depth = p.z + depthCorrection;
-                        shadow += sampleShadowmap(vec3(p.xy + offset, depth), part);
-                    }
-                }
-
-                return shadow / 9.0;
-            }
-        )");
+    const QString shadowVertexCalculation = unindentShader(QStringLiteral(R"GLSL(
+            setShadowPosition(vec4(worldPos, 1.0));
+    )GLSL"));
 }
 
 AtlasMapRendererMap3DObjectsStage_OpenGL::AtlasMapRendererMap3DObjectsStage_OpenGL(AtlasMapRenderer_OpenGL* renderer)
@@ -174,35 +109,36 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
 
     if (!_program.id.isValid())
     {
-        const QString colorInOutDeclaration = QString(R"(
+        static const QString colorInOutDeclaration = unindentShader(QStringLiteral(R"GLSL(
             INPUT vec3 in_vs_normal;
             INPUT vec4 in_vs_color;
 
             PARAM_OUTPUT highp vec3 v2f_pointNormal;
             PARAM_OUTPUT highp vec4 v2f_pointColor;
-        )");
-        const QString colorCalculation = QString(R"(
+        )GLSL"));
+
+        static const QString colorCalculation = unindentShader(QStringLiteral(R"GLSL(
                 v2f_pointNormal = in_vs_normal;
                 vec3 color = in_vs_color.rgb;
                 float b = dot(color, vec3(0.2126, 0.7152, 0.0722)) / 0.2;
                 color = b > 1.0 ? color : (b > 0.0 ? color / b : vec3(0.2));
                 v2f_pointColor = vec4(clamp(color, 0.0, 1.0), in_vs_color.a);
-        )");
+        )GLSL"));
 
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", colorInOutDeclaration);
         vertexShader.replace("%ColorCalculation%", colorCalculation);
-        vertexShader.replace("%ShadowVertexDeclaration%", shadowVertexDeclaration);
+        vertexShader.replace("%ShadowVertexShader%", shadowVertexShader);
         vertexShader.replace("%ShadowVertexCalculation%", shadowVertexCalculation);
 
-        auto fragmentShader = QString(R"(
+        auto fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             PARAM_INPUT highp vec3 v2f_pointNormal;
             PARAM_INPUT highp vec4 v2f_pointColor;
-            
+
             uniform float param_fs_alpha;
             uniform vec3 param_fs_lightDirection;
+            uniform highp float param_fs_shadowmapTexelSize;
             %ShadowFragmentShader%
-            
             void main()
             {
                 vec3 n = normalize(v2f_pointNormal);
@@ -211,9 +147,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
                 float shadow = 0.0;
                 if (param_fs_shadowmapTexelSize < 1.0)
                 {
-                    shadow = inShadow(0.0, isLit);
-                    if (param_fs_alpha > 0.0 && param_fs_alpha < 1.0)
-                        shadow = max(shadow, inShadow(1.0, isLit) * param_fs_alpha);
+                    shadow = getSunShadow(isLit, param_fs_shadowmapTexelSize, param_fs_alpha);
                     float q = 1.0 - clamp(-param_fs_lightDirection.y, 0.0, 1.0);
                     q *= q;
                     shadow *= 1.0 - q;
@@ -223,7 +157,8 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
                 vec3 color = v2f_pointColor.rgb * d;
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), param_fs_alpha);
             }
-        )");
+        )GLSL"));
+
         fragmentShader.replace("%ShadowFragmentShader%", shadowFragmentShader);
 
         auto preprocessedVertexShader = vertexShader;
@@ -356,7 +291,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
 
     if (!_colorProgram.id.isValid())
     {
-        const QString colorInOutDeclaration = QString(R"(
+        static const QString colorInOutDeclaration = unindentShader(QStringLiteral(R"GLSL(
             INPUT vec3 in_vs_normal;
             INPUT vec4 in_vs_color;
             INPUT vec4 in_vs_sizes;
@@ -366,8 +301,9 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
             PARAM_OUTPUT highp vec4 v2f_pointColor;
             PARAM_OUTPUT highp vec4 v2f_sizes;
             PARAM_OUTPUT highp float v2f_height;
-        )");
-        const QString colorCalculation = QString(R"(
+        )GLSL"));
+
+        static const QString colorCalculation = unindentShader(QStringLiteral(R"GLSL(
                 v2f_sizes.xy = in_vs_sizes.xy;
                 v2f_sizes.z = in_vs_sizes.z * tileFactor;
                 v2f_sizes.w = in_vs_sizes.w / param_vs_metersPerUnit;
@@ -378,27 +314,27 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 float b = dot(color, vec3(0.2126, 0.7152, 0.0722)) / 0.2;
                 color = b > 1.0 ? color : (b > 0.0 ? color / b : vec3(0.2));
                 v2f_pointColor = vec4(clamp(color, 0.0, 1.0), in_vs_color.a);
-        )");
+        )GLSL"));
 
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", colorInOutDeclaration);
         vertexShader.replace("%ColorCalculation%", colorCalculation);
-        vertexShader.replace("%ShadowVertexDeclaration%", shadowVertexDeclaration);
+        vertexShader.replace("%ShadowVertexShader%", shadowVertexShader);
         vertexShader.replace("%ShadowVertexCalculation%", shadowVertexCalculation);
 
-        auto fragmentShader = QString(R"(
+        auto fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             PARAM_INPUT highp vec3 v2f_pointPosition;
             PARAM_INPUT highp vec3 v2f_pointNormal;
             PARAM_INPUT highp vec4 v2f_pointColor;
             PARAM_INPUT highp vec4 v2f_sizes;
             PARAM_INPUT highp float v2f_height;
-            
+
             uniform float param_fs_alpha;
             uniform vec2 param_fs_fade; // Reveal height in meters (x) and opacity multiplier (y).
             uniform vec3 param_fs_cameraPosition;
             uniform vec3 param_fs_lightDirection;
+            uniform highp float param_fs_shadowmapTexelSize;
             %ShadowFragmentShader%
-            
             void main()
             {
                 vec3 v = normalize(param_fs_cameraPosition - v2f_pointPosition);
@@ -418,9 +354,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 float shadow = 0.0;
                 if (param_fs_shadowmapTexelSize < 1.0)
                 {
-                    shadow = inShadow(0.0, isLit);
-                    if (param_fs_alpha > 0.0 && param_fs_alpha < 1.0)
-                        shadow = max(shadow, inShadow(1.0, isLit) * param_fs_alpha);
+                    shadow = getSunShadow(isLit, param_fs_shadowmapTexelSize, param_fs_alpha);
                     float q = 1.0 - clamp(-param_fs_lightDirection.y, 0.0, 1.0);
                     q *= q;
                     shadow *= 1.0 - q;
@@ -434,7 +368,8 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 float alpha = param_fs_alpha * param_fs_fade.y * min(param_fs_fade.x / max(v2f_height, 0.001), 1.0);
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), alpha);
             }
-        )");
+        )GLSL"));
+
         fragmentShader.replace("%ShadowFragmentShader%", shadowFragmentShader);
 
         auto preprocessedVertexShader = vertexShader;
@@ -575,14 +510,14 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeDepthProgram()
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", "");
         vertexShader.replace("%ColorCalculation%", "");
-        vertexShader.replace("%ShadowVertexDeclaration%", "");
+        vertexShader.replace("%ShadowVertexShader%", "");
         vertexShader.replace("%ShadowVertexCalculation%", "");
 
-        const QString fragmentShader = R"(
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             void main()
             {
             }
-        )";
+        )GLSL"));
 
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
