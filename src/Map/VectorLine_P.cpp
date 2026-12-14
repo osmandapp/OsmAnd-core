@@ -46,6 +46,47 @@
 #define MIN_ALPHA_DELTA 0.1f
 #define MIN_RGB_DELTA 0.075f
 
+namespace
+{
+    // Polyline2D builds a line segment by segment, each with its own outline. Where the line crosses or zigzags
+    // over itself, the outline of a later segment would be drawn over the fill of an earlier one. Outline colors
+    // are only ever multiplied by non-negative colorization factors, so a negative alpha survives as a mark
+    // of the outline vertices.
+    OsmAnd::FColorARGB markAsOutlineColor(const OsmAnd::FColorARGB& color)
+    {
+        auto marked = color;
+        marked.a = std::copysign(color.a, -1.0f);
+        return marked;
+    }
+
+    // Moves the outline triangles built from firstVertex before the fill triangles and clears the mark,
+    // so the outline is drawn as one layer under the whole line, as a border under a path on a canvas
+    void putOutlineUnderFill(std::vector<OsmAnd::VectorMapSymbol::Vertex>& vertices, const size_t firstVertex)
+    {
+        const auto count = vertices.size() - firstVertex;
+        if (count == 0 || count % 3 != 0)
+            return;
+
+        std::vector<OsmAnd::VectorMapSymbol::Vertex> fill;
+        fill.reserve(count);
+        auto outlineEnd = vertices.begin() + firstVertex;
+        for (auto it = vertices.begin() + firstVertex; it != vertices.end(); it += 3)
+        {
+            const bool outline = std::signbit(it->color.a);
+            for (int i = 0; i < 3; i++)
+                (it + i)->color.a = std::fabs((it + i)->color.a);
+            if (outline)
+            {
+                std::copy(it, it + 3, outlineEnd);
+                outlineEnd += 3;
+            }
+            else
+                fill.insert(fill.end(), it, it + 3);
+        }
+        std::copy(fill.begin(), fill.end(), outlineEnd);
+    }
+}
+
 OsmAnd::VectorLine_P::VectorLine_P(VectorLine* const owner_)
     : _ownerIsLost(false)
     , _hasUnappliedChanges(false)
@@ -1729,16 +1770,20 @@ bool OsmAnd::VectorLine_P::generatePrimitive(
             }
             else
             {
+                const auto firstVertex = vertices->size();
+                auto nearOutlineColor = markAsOutlineColor(_nearOutlineColor);
+                auto farOutlineColor = markAsOutlineColor(_farOutlineColor);
                 crushedpixel::Polyline2D::create<OsmAnd::VectorMapSymbol::Vertex, std::vector<OsmAnd::PointD>>(
                     vertex,
                     *vertices,
                     original, thickness, (outlineThickness - thickness) / 2.0f, filteredDistances,
-                    _fillColor, _nearOutlineColor, _farOutlineColor,
+                    _fillColor, nearOutlineColor, farOutlineColor,
                     filteredColorsMap, filteredOutlineColorsMap, filteredHeights, startY31, flatten,
                     static_cast<crushedpixel::Polyline2D::JointStyle>(static_cast<int>(owner->jointStyle)),
                     static_cast<crushedpixel::Polyline2D::EndCapStyle>(static_cast<int>(start)),
                     static_cast<crushedpixel::Polyline2D::EndCapStyle>(static_cast<int>(end)),
                     _colorizationScheme == COLORIZATION_SOLID);
+                putOutlineUnderFill(*vertices, firstVertex);
             }
         }
 
