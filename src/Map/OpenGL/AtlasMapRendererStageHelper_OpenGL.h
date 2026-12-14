@@ -22,6 +22,10 @@ namespace OsmAnd
     private:
         const AtlasMapRendererStage* const _stage;
     protected:
+        static const QString elevationVertexShader;
+        static const QString shadowVertexShader;
+        static const QString shadowFragmentShader;
+
         AtlasMapRendererStageHelper_OpenGL(const AtlasMapRendererStage* const stage);
     public:
         virtual ~AtlasMapRendererStageHelper_OpenGL();

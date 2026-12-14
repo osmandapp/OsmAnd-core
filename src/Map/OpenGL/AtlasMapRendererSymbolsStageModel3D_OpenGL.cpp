@@ -54,58 +54,56 @@ bool OsmAnd::AtlasMapRendererSymbolsStageModel3D_OpenGL::initialize()
         _program.id = gpuAPI->linkProgram(0, nullptr, _program.binaryCache, _program.cacheFormat, true, &variablesMap);
     if (!_program.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec3 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT vec3 in_vs_vertexNormal;                                                                                     ""\n"
-            "INPUT vec4 in_vs_vertexColor;                                                                                      ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT highp vec3 v2f_pointPosition;                                                                         ""\n"
-            "PARAM_OUTPUT highp vec3 v2f_pointNormal;                                                                           ""\n"
-            "PARAM_OUTPUT highp vec4 v2f_pointColor;                                                                            ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-model data
-            "uniform mat3 param_vs_mModel;                                                                                      ""\n"
-            "uniform vec3 param_vs_positionInWorld;                                                                             ""\n"
-            "uniform vec4 param_vs_mainColor;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    v2f_pointPosition = param_vs_mModel * in_vs_vertexPosition + param_vs_positionInWorld;                         ""\n"
-            "    v2f_pointNormal = param_vs_mModel * in_vs_vertexNormal;                                                        ""\n"
-            "    v2f_pointColor = in_vs_vertexColor.x > -1.0 ? in_vs_vertexColor.yzwx : param_vs_mainColor;                     ""\n"
-            "    vec4 v = param_vs_mPerspectiveProjectionView * vec4(v2f_pointPosition, 1.0);                                   ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec3 in_vs_vertexPosition;
+            INPUT vec3 in_vs_vertexNormal;
+            INPUT vec4 in_vs_vertexColor;
+
+            PARAM_OUTPUT highp vec3 v2f_pointPosition;
+            PARAM_OUTPUT highp vec3 v2f_pointNormal;
+            PARAM_OUTPUT highp vec4 v2f_pointColor;
+
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform vec4 param_vs_resultScale;
+
+            uniform mat3 param_vs_mModel;
+            uniform vec3 param_vs_positionInWorld;
+            uniform vec4 param_vs_mainColor;
+
+            void main()
+            {
+                v2f_pointPosition = param_vs_mModel * in_vs_vertexPosition + param_vs_positionInWorld;
+                v2f_pointNormal = param_vs_mModel * in_vs_vertexNormal;
+                v2f_pointColor = in_vs_vertexColor.x > -1.0 ? in_vs_vertexColor.yzwx : param_vs_mainColor;
+                vec4 v = param_vs_mPerspectiveProjectionView * vec4(v2f_pointPosition, 1.0);
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT highp vec3 v2f_pointPosition;                                                                          ""\n"
-            "PARAM_INPUT highp vec3 v2f_pointNormal;                                                                            ""\n"
-            "PARAM_INPUT highp vec4 v2f_pointColor;                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform vec3 param_fs_cameraPosition;                                                                              ""\n"
-            "uniform vec3 param_fs_lightDirection;                                                                              ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec3 v = normalize(param_fs_cameraPosition - v2f_pointPosition);                                               ""\n"
-            "    vec3 n = normalize(v2f_pointNormal);                                                                           ""\n"
-            "    vec3 r = reflect(param_fs_lightDirection, n);                                                                  ""\n"
-            "    float h = pow((clamp(dot(r, v), 0.5, 1.0) - 0.5) * 2.0, 6.0) / 2.0;                                            ""\n"
-            "    float d = clamp(dot(r, n), 0.0, 1.0) + 0.5;                                                                    ""\n"
-            "    vec3 dc = clamp(v2f_pointColor.rgb * d, 0.0, 1.0);                                                             ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = vec4(mix(dc, vec3(1.0), h), v2f_pointColor.a);                                         ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT highp vec3 v2f_pointPosition;
+            PARAM_INPUT highp vec3 v2f_pointNormal;
+            PARAM_INPUT highp vec4 v2f_pointColor;
+
+            uniform vec3 param_fs_cameraPosition;
+            uniform vec3 param_fs_lightDirection;
+
+            void main()
+            {
+                vec3 v = normalize(param_fs_cameraPosition - v2f_pointPosition);
+                vec3 n = normalize(v2f_pointNormal);
+                vec3 r = reflect(param_fs_lightDirection, n);
+                float h = pow((clamp(dot(r, v), 0.5, 1.0) - 0.5) * 2.0, 6.0) / 2.0;
+                float d = clamp(dot(r, n), 0.0, 1.0) + 0.5;
+                vec3 dc = clamp(v2f_pointColor.rgb * d, 0.0, 1.0);
+                FRAGMENT_COLOR_OUTPUT = vec4(mix(dc, vec3(1.0), h), v2f_pointColor.a);
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);

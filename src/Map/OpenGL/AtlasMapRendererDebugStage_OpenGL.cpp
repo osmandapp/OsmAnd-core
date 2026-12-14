@@ -124,33 +124,34 @@ bool OsmAnd::AtlasMapRendererDebugStage_OpenGL::initializePoints2D()
     }
     if (!_programPoint2D.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjectionViewModel;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec3 param_vs_point;                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 v = param_vs_point.xy + in_vs_vertexPosition * param_vs_point.z;                                          ""\n"
-            "    vec4 vertex = param_vs_mProjectionViewModel * vec4(v.x, v.y, -1.0, 1.0);                                       ""\n"
-            "    gl_Position = vertex * param_vs_resultScale;                                                                   ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+
+            uniform mat4 param_vs_mProjectionViewModel;
+            uniform vec4 param_vs_resultScale;
+            uniform vec3 param_vs_point;
+
+            void main()
+            {
+                vec2 v = param_vs_point.xy + in_vs_vertexPosition * param_vs_point.z;
+                vec4 vertex = param_vs_mProjectionViewModel * vec4(v.x, v.y, -1.0, 1.0);
+                gl_Position = vertex * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Parameters: common data
-            "uniform lowp vec4 param_fs_color;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = param_fs_color;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            uniform lowp vec4 param_fs_color;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = param_fs_color;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
@@ -428,44 +429,45 @@ bool OsmAnd::AtlasMapRendererDebugStage_OpenGL::initializeRects2D()
     }
     if (!_programRect2D.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjectionViewModel;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec4 param_vs_rect;                                                                                        ""\n"
-            "uniform float param_vs_angle;                                                                                      ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 rectCenter = param_vs_rect.yx;                                                                            ""\n"
-            "    vec2 p = in_vs_vertexPosition*param_vs_rect.wz + rectCenter;                                                   ""\n"
-            "    vec4 v;                                                                                                        ""\n"
-            "    float cos_a = cos(param_vs_angle);                                                                             ""\n"
-            "    float sin_a = sin(param_vs_angle);                                                                             ""\n"
-            "    p -= rectCenter;                                                                                               ""\n"
-            "    v.x = rectCenter.x + p.x*cos_a - p.y*sin_a;                                                                    ""\n"
-            "    v.y = rectCenter.y + p.x*sin_a + p.y*cos_a;                                                                    ""\n"
-            "    v.z = -1.0;                                                                                                    ""\n"
-            "    v.w = 1.0;                                                                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "    v = param_vs_mProjectionViewModel * v;                                                                         ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+
+            uniform mat4 param_vs_mProjectionViewModel;
+            uniform vec4 param_vs_resultScale;
+            uniform vec4 param_vs_rect;
+            uniform float param_vs_angle;
+
+            void main()
+            {
+                vec2 rectCenter = param_vs_rect.yx;
+                vec2 p = in_vs_vertexPosition * param_vs_rect.wz + rectCenter;
+                vec4 v;
+                float cos_a = cos(param_vs_angle);
+                float sin_a = sin(param_vs_angle);
+                p -= rectCenter;
+                v.x = rectCenter.x + p.x * cos_a - p.y * sin_a;
+                v.y = rectCenter.y + p.x * sin_a + p.y * cos_a;
+                v.z = -1.0;
+                v.w = 1.0;
+
+                v = param_vs_mProjectionViewModel * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Parameters: common data
-            "uniform lowp vec4 param_fs_color;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = param_fs_color;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            uniform lowp vec4 param_fs_color;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = param_fs_color;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
@@ -732,38 +734,39 @@ bool OsmAnd::AtlasMapRendererDebugStage_OpenGL::initializeLines2D()
     }
     if (!_programLine2D.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition; // (1.0, 0.0) for first point, (0.0, 1.0) for second                              ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjectionViewModel;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec2 param_vs_v0;                                                                                          ""\n"
-            "uniform vec2 param_vs_v1;                                                                                          ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec4 v;                                                                                                        ""\n"
-            "    v.xy = in_vs_vertexPosition.x*param_vs_v0 + in_vs_vertexPosition.y*param_vs_v1;                                ""\n"
-            "    v.z = -1.0;                                                                                                    ""\n"
-            "    v.w = 1.0;                                                                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "    v = param_vs_mProjectionViewModel * v;                                                                         ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                               ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition; // (1.0, 0.0) for first point, (0.0, 1.0) for second
+
+            uniform mat4 param_vs_mProjectionViewModel;
+            uniform vec4 param_vs_resultScale;
+            uniform vec2 param_vs_v0;
+            uniform vec2 param_vs_v1;
+
+            void main()
+            {
+                vec4 v;
+                v.xy = in_vs_vertexPosition.x * param_vs_v0 + in_vs_vertexPosition.y * param_vs_v1;
+                v.z = -1.0;
+                v.w = 1.0;
+
+                v = param_vs_mProjectionViewModel * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Parameters: common data
-            "uniform lowp vec4 param_fs_color;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = param_fs_color;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            uniform lowp vec4 param_fs_color;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = param_fs_color;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
@@ -1032,36 +1035,37 @@ bool OsmAnd::AtlasMapRendererDebugStage_OpenGL::initializeLines3D()
     }
     if (!_programLine3D.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition; // (1.0, 0.0) for first point, (0.0, 1.0) for second                              ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjectionViewModel;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec4 param_vs_v0;                                                                                          ""\n"
-            "uniform vec4 param_vs_v1;                                                                                          ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec4 v;                                                                                                        ""\n"
-            "    v = in_vs_vertexPosition.x*param_vs_v0 + in_vs_vertexPosition.y*param_vs_v1;                                   ""\n"
-            "                                                                                                                   ""\n"
-            "    v = param_vs_mProjectionViewModel * v;                                                                         ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition; // (1.0, 0.0) for first point, (0.0, 1.0) for second
+
+            uniform mat4 param_vs_mProjectionViewModel;
+            uniform vec4 param_vs_resultScale;
+            uniform vec4 param_vs_v0;
+            uniform vec4 param_vs_v1;
+
+            void main()
+            {
+                vec4 v;
+                v = in_vs_vertexPosition.x * param_vs_v0 + in_vs_vertexPosition.y * param_vs_v1;
+
+                v = param_vs_mProjectionViewModel * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Parameters: common data
-            "uniform lowp vec4 param_fs_color;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = param_fs_color;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            uniform lowp vec4 param_fs_color;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = param_fs_color;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
@@ -1330,45 +1334,46 @@ bool OsmAnd::AtlasMapRendererDebugStage_OpenGL::initializeQuads3D()
     }
     if (!_programQuad3D.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
             // (1.0, 0.0, 0.0, 0.0) for first point
             // (0.0, 1.0, 0.0, 0.0) for second point
             // (0.0, 0.0, 1.0, 0.0) for third point
             // (0.0, 0.0, 0.0, 1.0) for fourth point
-            "INPUT vec4 in_vs_vertexPosition;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjectionViewModel;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec4 param_vs_v0;                                                                                          ""\n"
-            "uniform vec4 param_vs_v1;                                                                                          ""\n"
-            "uniform vec4 param_vs_v2;                                                                                          ""\n"
-            "uniform vec4 param_vs_v3;                                                                                          ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec4 v =                                                                                                       ""\n"
-            "        in_vs_vertexPosition.x*param_vs_v0 +                                                                       ""\n"
-            "        in_vs_vertexPosition.y*param_vs_v1 +                                                                       ""\n"
-            "        in_vs_vertexPosition.z*param_vs_v2 +                                                                       ""\n"
-            "        in_vs_vertexPosition.w*param_vs_v3;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            "    v = param_vs_mProjectionViewModel * v;                                                                         ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+            INPUT vec4 in_vs_vertexPosition;
+
+            uniform mat4 param_vs_mProjectionViewModel;
+            uniform vec4 param_vs_resultScale;
+            uniform vec4 param_vs_v0;
+            uniform vec4 param_vs_v1;
+            uniform vec4 param_vs_v2;
+            uniform vec4 param_vs_v3;
+
+            void main()
+            {
+                vec4 v =
+                    in_vs_vertexPosition.x * param_vs_v0 +
+                    in_vs_vertexPosition.y * param_vs_v1 +
+                    in_vs_vertexPosition.z * param_vs_v2 +
+                    in_vs_vertexPosition.w * param_vs_v3;
+
+                v = param_vs_mProjectionViewModel * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Parameters: common data
-            "uniform lowp vec4 param_fs_color;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = param_fs_color;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            uniform lowp vec4 param_fs_color;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = param_fs_color;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);

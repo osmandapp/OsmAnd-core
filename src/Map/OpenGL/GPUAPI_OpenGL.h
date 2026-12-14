@@ -90,6 +90,8 @@ namespace OsmAnd
     class RasterMapSymbol;
     class VectorMapSymbol;
 
+    QString unindentShader(QString source);
+
     enum class GlslVariableType
     {
         In,
