@@ -13,6 +13,10 @@
 #include "QKeyValueIterator.h"
 #include "MapSymbolIntersectionClassesRegistry.h"
 
+// Layer captions collide with map texts: place names (textOrder up to 45) keep priority,
+// road and POI names (textOrder 46 and more) give way to the caption
+#define LAYER_CAPTION_ORDER 46
+
 OsmAnd::MapMarker_P::MapMarker_P(MapMarker* const owner_)
     : owner(owner_)
     , textRasterizer(TextRasterizer::getDefault())
@@ -544,11 +548,13 @@ std::shared_ptr<OsmAnd::MapMarker::SymbolsGroup> OsmAnd::MapMarker_P::inflateSym
             mapSymbolCaption->updateAfterCreated = _updateAfterCreated;
             mapSymbolCaption->subsection = subsection;
             mapSymbolCaption->isHidden = _isHidden;
-            mapSymbolCaption->order = order - 2;
+            mapSymbolCaption->order = LAYER_CAPTION_ORDER;
             mapSymbolCaption->image = textImage;
             mapSymbolCaption->contentClass = OsmAnd::MapSymbol::ContentClass::Caption;
             mapSymbolCaption->intersectsWithClasses.insert(
                 mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text_layer_caption")));
+            mapSymbolCaption->intersectsWithClasses.insert(
+                mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text")));
             mapSymbolCaption->setOffset(
                 PointI(captionOffset.x + extraOffset.x, captionOffset.y + extraOffset.y));
             mapSymbolCaption->size = PointI(textImage->width(), textImage->height());
