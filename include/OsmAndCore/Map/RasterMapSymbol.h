@@ -6,6 +6,7 @@
 
 #include <OsmAndCore/QtExtensions.h>
 #include <OsmAndCore/ignore_warnings_on_external_includes.h>
+#include <QByteArray>
 #include <QString>
 #include <OsmAndCore/restore_internal_warnings.h>
 
@@ -25,6 +26,11 @@ namespace OsmAnd
         Q_DISABLE_COPY_AND_MOVE(RasterMapSymbol);
 
     private:
+        friend class MapObjectsSymbolsProvider_P;
+        friend class MapRendererResourcesManager;
+        QByteArray _imageKey;
+        uint32_t _keyedImageId = 0;
+
     protected:
         RasterMapSymbol(
             const std::shared_ptr<MapSymbolsGroup>& group);

@@ -1,6 +1,7 @@
 #include "MapRendererResourcesManager.h"
 
 #include <cassert>
+#include <QDataStream>
 
 #include "QtCommon.h"
 #include "MapRenderer3DObjects.h"
@@ -234,16 +235,63 @@ bool OsmAnd::MapRendererResourcesManager::uploadTiledDataToGPU(
     return ok;
 }
 
+// Providers of unnamed bitmaps have no resource path. Preserve the source identity across conversion.
+static QByteArray bitmapKey(const SkImage& image)
+{
+    QByteArray key;
+    QDataStream stream(&key, QIODevice::WriteOnly);
+    stream << quint8('I') << image.uniqueID() << OsmAnd::symbolImageFormat(image);
+    return key;
+}
+
 bool OsmAnd::MapRendererResourcesManager::uploadSymbolToGPU(
     const std::shared_ptr<const MapSymbol>& mapSymbol,
     std::shared_ptr<const GPUAPI::ResourceInGPU>& outResourceInGPU,
     bool waitForGPU /* = true */)
 {
-    return renderer->gpuAPI->uploadSymbolToGPU(
+    if (renderer->gpuContextIsLost)
+        return false;
+
+    const auto raster = dynamic_cast<const RasterMapSymbol*>(mapSymbol.get());
+    QPair<QByteArray, quint32> key;
+    if (raster)
+    {
+        if (!raster->image)
+            return false;
+        // A renewable provider can replace the image without going through initial preparation.
+        key.first = raster->_keyedImageId == raster->image->uniqueID() && !raster->_imageKey.isEmpty()
+            ? raster->_imageKey : bitmapKey(*raster->image);
+        key.second = symbolImageFormat(*raster->image);
+        const auto texture = _symbolTextures.value(key).lock();
+        if (texture && texture->refInGPU)
+        {
+            outResourceInGPU = texture;
+            return true;
+        }
+    }
+
+    const bool uploaded = renderer->gpuAPI->uploadSymbolToGPU(
         mapSymbol,
         outResourceInGPU,
         waitForGPU && renderer->setupOptions.gpuWorkerThreadEnabled,
         &(renderer->gpuContextIsLost));
+    if (uploaded && raster)
+    {
+        _symbolTextures.insert(key, outResourceInGPU);
+        // Reclaim expired entries without scanning all live textures on every upload.
+        if (_symbolTextures.size() >= _nextSymbolTextureCleanup)
+        {
+            for (auto it = _symbolTextures.begin(); it != _symbolTextures.end();)
+            {
+                if (it.value().expired())
+                    it = _symbolTextures.erase(it);
+                else
+                    ++it;
+            }
+            _nextSymbolTextureCleanup = qMax(256, 2 * _symbolTextures.size());
+        }
+    }
+    return uploaded;
 }
 
 void OsmAnd::MapRendererResourcesManager::finishSymbolsUploadToGPU()
@@ -288,11 +336,44 @@ sk_sp<const SkImage> OsmAnd::MapRendererResourcesManager::adjustImageToConfigura
     return renderer->adjustImageToConfiguration(input, alphaChannelPresence);
 }
 
+void OsmAnd::MapRendererResourcesManager::adjustSymbolImage(RasterMapSymbol& symbol) const
+{
+    auto& image = symbol.image;
+    if (!image)
+        return;
+
+    if (symbol._imageKey.isEmpty() || symbol._keyedImageId != image->uniqueID())
+    {
+        symbol._imageKey = bitmapKey(*image);
+        symbol._keyedImageId = image->uniqueID();
+    }
+
+    const auto targetType = renderer->currentConfiguration->limitTextureColorDepthBy16bits
+        ? kARGB_4444_SkColorType : kRGBA_8888_SkColorType;
+    if (image->colorType() == targetType)
+        return;
+
+    // The last owner can still reuse a conversion made for an earlier symbol.
+    const bool oneOffCaption = symbol.contentClass == MapSymbol::ContentClass::Caption && image->unique();
+    auto converted = _convertedSymbolImages.find(qMakePair(symbol._imageKey, targetType));
+    if (!converted)
+    {
+        converted = renderer->adjustImageToConfiguration(image, AlphaChannelPresence::Present);
+        if (converted == image)
+            return;
+        if (!oneOffCaption)
+            converted = _convertedSymbolImages.insert(qMakePair(symbol._imageKey, converted->colorType()), converted);
+    }
+    image = qMove(converted);
+    symbol._keyedImageId = image->uniqueID();
+}
+
 void OsmAnd::MapRendererResourcesManager::releaseGpuUploadableDataFrom(const std::shared_ptr<MapSymbol>& mapSymbol)
 {
     if (const auto rasterMapSymbol = std::dynamic_pointer_cast<RasterMapSymbol>(mapSymbol))
     {
         rasterMapSymbol->image.reset();
+        rasterMapSymbol->_imageKey.clear();
     }
     else if (const auto vectorMapSymbol = std::dynamic_pointer_cast<VectorMapSymbol>(mapSymbol))
     {

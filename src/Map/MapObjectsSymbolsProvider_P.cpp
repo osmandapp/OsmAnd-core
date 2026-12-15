@@ -255,7 +255,7 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
         {
             assert(static_cast<bool>(rasterizedSymbol->image));
 
-            std::shared_ptr<MapSymbol> symbol;
+            std::shared_ptr<RasterMapSymbol> symbol;
             if (const auto rasterizedSpriteSymbol = std::dynamic_pointer_cast<const SymbolRasterizer::RasterizedSpriteSymbol>(rasterizedSymbol))
             {
                 spriteSymbols++;
@@ -267,7 +267,6 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
 
                 const auto billboardRasterSymbol = new BillboardRasterMapSymbol(group);
                 billboardRasterSymbol->order = rasterizedSpriteSymbol->order;
-                billboardRasterSymbol->image = rasterizedSpriteSymbol->image;
                 billboardRasterSymbol->size = PointI(rasterizedSpriteSymbol->image->width(), rasterizedSpriteSymbol->image->height());
                 billboardRasterSymbol->content = rasterizedSpriteSymbol->content;
                 billboardRasterSymbol->languageId = rasterizedSpriteSymbol->languageId;
@@ -306,7 +305,6 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
 
                 const auto onPathSymbol = new OnPathRasterMapSymbol(group);
                 onPathSymbol->order = rasterizedOnPathSymbol->order;
-                onPathSymbol->image = rasterizedOnPathSymbol->image;
                 onPathSymbol->size = PointI(rasterizedOnPathSymbol->image->width(), rasterizedOnPathSymbol->image->height());
                 onPathSymbol->content = rasterizedOnPathSymbol->content;
                 onPathSymbol->languageId = rasterizedOnPathSymbol->languageId;
@@ -332,8 +330,12 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
             {
                 LogPrintf(LogSeverityLevel::Error, "MapObject %s produced unsupported symbol type",
                     qPrintable(mapObject->toString()));
+                continue;
             }
 
+            symbol->image = rasterizedSymbol->image;
+            symbol->_imageKey = rasterizedSymbol->_imageKey;
+            symbol->_keyedImageId = symbol->image->uniqueID();
             if (rasterizedSymbol->contentType == SymbolRasterizer::RasterizedSymbol::ContentType::Icon)
                 symbol->contentClass = MapSymbol::ContentClass::Icon;
             else if (rasterizedSymbol->contentType == SymbolRasterizer::RasterizedSymbol::ContentType::Text)
