@@ -3420,26 +3420,8 @@ void OsmAnd::MapRendererResourcesManager::blockingReleaseResourcesFrom(
                 // This method should not be called from GPU worker thread
                 assert(!renderer->isInGpuWorkerThread());
 
-                QWaitCondition gpuResourcesSyncStageExecutedOnceCondition;
-                QMutex gpuResourcesSyncStageExecutedOnceMutex;
-                {
-                    QMutexLocker scopedLocker(&gpuResourcesSyncStageExecutedOnceMutex);
-
-                    // Dispatcher always runs after GPU resources sync stage
-                    renderer->getGpuThreadDispatcher().invokeAsync(
-                        [&gpuResourcesSyncStageExecutedOnceCondition, &gpuResourcesSyncStageExecutedOnceMutex]
-                        ()
-                        {
-                            QMutexLocker scopedLocker(&gpuResourcesSyncStageExecutedOnceMutex);
-                            gpuResourcesSyncStageExecutedOnceCondition.wakeAll();
-                        });
-
-                    requestResourcesUploadOrUnload();
-                    needsResourcesUploadOrUnload = false;
-
-                    // Wait up to 250ms for GPU resources sync stage to complete
-                    gpuResourcesSyncStageExecutedOnceCondition.wait(&gpuResourcesSyncStageExecutedOnceMutex, 250);
-                }
+                renderer->waitForGpuWorkerSync(250);
+                needsResourcesUploadOrUnload = false;
             }
             else
             {
@@ -3483,20 +3465,16 @@ void OsmAnd::MapRendererResourcesManager::releaseAllResources(bool gpuContextLos
 {
     stopResourceWorkers();
 
-    QWriteLocker scopedLocker(&_resourcesStoragesLock);
+    // The GPU worker needs the storage read lock to find and unload these collections.
+    // Keep them registered and wait for unloading without holding the write lock.
+    QList< std::shared_ptr<MapRendererBaseResourcesCollection> > pending, active;
+    safeGetAllResourcesCollections(pending, active);
+    for (const auto& collection : constOf(active))
+        blockingReleaseResourcesFrom(collection, gpuContextLost);
+    for (const auto& collection : constOf(pending))
+        blockingReleaseResourcesFrom(collection, gpuContextLost);
 
-    // Release all resources
-    for (const auto& resourcesCollections : _storageByType)
-    {
-        for (const auto& resourcesCollection : constOf(resourcesCollections))
-        {
-            if (!resourcesCollection)
-                continue;
-            blockingReleaseResourcesFrom(resourcesCollection, gpuContextLost);
-        }
-    }
-    for (const auto& resourcesCollection : _pendingRemovalResourcesCollections)
-        blockingReleaseResourcesFrom(resourcesCollection, gpuContextLost);
+    QWriteLocker scopedLocker(&_resourcesStoragesLock);
     _pendingRemovalResourcesCollections.clear();
 
     // Release all bindings
