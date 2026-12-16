@@ -1851,6 +1851,11 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
     if (citLocalizedNameRuleId != attributeMapping->localizedNameAttributes.cend())
         localizedNameRuleId = *citLocalizedNameRuleId;
 
+    // Region of the map the object comes from, for its country transliteration rules
+    QString region;
+    if (const auto binaryMapObject = std::dynamic_pointer_cast<const BinaryMapObject>(mapObject))
+        region = binaryMapObject->section->name;
+
     // In transliterating modes, use English name as localized if both native and localized names are missing
     const auto languagePreference = env->getLanguagePreference();
     const bool transliterate =
@@ -1972,7 +1977,7 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
             }
             else if (hasNativeName && !hasLocalizedName)
             {
-                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatin(citNativeName.value());
+                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatinForRegion(citNativeName.value(), region);
 
                 citLocalizedName = captions.insert(localizedNameRuleId, latinNameValue);
                 localizedNameOrder = captionsOrder.indexOf(attributeMapping->nativeNameAttributeId) + 1;
@@ -2003,7 +2008,7 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
             }
             else if (!hasLocalizedName && hasNativeName)
             {
-                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatin(citNativeName.value());
+                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatinForRegion(citNativeName.value(), region);
 
                 citLocalizedName = captions.insert(localizedNameRuleId, latinNameValue);
                 localizedNameOrder = captionsOrder.indexOf(attributeMapping->nativeNameAttributeId);
@@ -2018,7 +2023,7 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
             // If there's no localized name, transliterate native name (if exists)
             if (!hasLocalizedName && hasNativeName)
             {
-                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatin(citNativeName.value());
+                const auto latinNameValue = (hasEnglishName) ? citEnglishName.value() : ICU::transliterateToLatinForRegion(citNativeName.value(), region);
 
                 citLocalizedName = captions.insert(localizedNameRuleId, latinNameValue);
                 localizedNameOrder = captionsOrder.indexOf(attributeMapping->nativeNameAttributeId);
