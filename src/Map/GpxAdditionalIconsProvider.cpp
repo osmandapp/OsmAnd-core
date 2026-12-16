@@ -165,7 +165,7 @@ void OsmAnd::GpxAdditionalIconsProvider::buildStartFinishSymbolsGroup(
         
         bool containsStart = bbox31.contains(startPos31);
         bool containsFinish = bbox31.contains(finishPos31);
-        if (containsStart && containsFinish)
+        if (containsStart && containsFinish && startIcon && finishIcon && startFinishIcon)
         {
             double distance = ((iconSize * screenScale) * metersPerPixel) / 2;
             const auto startIconArea = Utilities::boundingBox31FromAreaInMeters(distance, startPos31);
