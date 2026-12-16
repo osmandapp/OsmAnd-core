@@ -6,6 +6,7 @@
 
 #include <OsmAndCore/QtExtensions.h>
 #include <OsmAndCore/ignore_warnings_on_external_includes.h>
+#include <QByteArray>
 #include <QList>
 #include <OsmAndCore/restore_internal_warnings.h>
 
@@ -61,6 +62,10 @@ namespace OsmAnd
             };
 
         private:
+            friend class SymbolRasterizer_P;
+            friend class MapObjectsSymbolsProvider_P;
+            QByteArray _imageKey;
+
         protected:
             RasterizedSymbol(
                 const std::shared_ptr<const RasterizedSymbolsGroup>& group,
