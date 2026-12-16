@@ -14,6 +14,11 @@ OsmAnd::VectorLineArrowsProvider::~VectorLineArrowsProvider()
 {
 }
 
+const OsmAnd::ObservableAs<void(*)()>& OsmAnd::VectorLineArrowsProvider::arrowsChanged() const
+{
+    return _p->arrowsChanged;
+}
+
 void OsmAnd::VectorLineArrowsProvider::removeLineMarkers(int lineId)
 {
     _p->removeLineMarkers(lineId);

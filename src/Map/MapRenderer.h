@@ -41,7 +41,7 @@ namespace OsmAnd
     class AtlasMapRendererSymbolsStageModel3D;
     struct MapRendererInternalState;
 
-    class MapRenderer : public IMapRenderer
+    class MapRenderer : public IMapRenderer, public std::enable_shared_from_this<MapRenderer>
     {
         Q_DISABLE_COPY_AND_MOVE(MapRenderer);
 
@@ -119,6 +119,7 @@ namespace OsmAnd
         QAtomicInt _resourcesGpuSyncRequestsCounter;
 
         // Symbols-related:
+        void detachFromArrowProviders();
         QMutex _subsectionUpdateLock;
         QSet<int> _subsectionsToUpdate;
         mutable QReadWriteLock _publishedMapSymbolsByOrderLock;
