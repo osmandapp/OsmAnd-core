@@ -257,17 +257,17 @@ void OsmAnd::MapRenderer::gpuWorkerThreadProcedure()
 
     _gpuWorkerThreadStarted.release();
 
-    while (_gpuWorkerThreadIsAlive)
+    for (;;)
     {
-        // Wait until we're unblocked by host
         {
+            // Check for shutdown under the wakeup mutex so the final wake cannot be missed.
             QMutexLocker scopedLocker(&_gpuWorkerThreadWakeupMutex);
+            if (!_gpuWorkerThreadIsAlive)
+                break;
             REPEAT_UNTIL(_gpuWorkerThreadWakeup.wait(&_gpuWorkerThreadWakeupMutex));
+            if (!_gpuWorkerThreadIsAlive)
+                break;
         }
-
-        // If worker was requested to stop, let it be so
-        if (!_gpuWorkerThreadIsAlive)
-            break;
 
         QMutexLocker scopedLocker(&_gpuWorkerThreadActiveMutex);
 
@@ -853,6 +853,15 @@ bool OsmAnd::MapRenderer::doReleaseRendering(const bool gpuContextLost)
     return true;
 }
 
+void OsmAnd::MapRenderer::waitForGpuWorkerSync(const int timeoutMs)
+{
+    // The dispatcher runs after GPU sync and can outlive the timed wait.
+    const auto completed = std::make_shared<QSemaphore>();
+    _gpuThreadDispatcher.invokeAsync([completed]() { completed->release(); });
+    requestResourcesUploadOrUnload();
+    completed->tryAcquire(1, timeoutMs);
+}
+
 bool OsmAnd::MapRenderer::postReleaseRendering(const bool gpuContextLost)
 {
     // Resume the worker before anything waits on it: a suspended one skips processGpuWorker(), and
@@ -863,33 +872,8 @@ bool OsmAnd::MapRenderer::postReleaseRendering(const bool gpuContextLost)
         _gpuWorkerIsSuspended.storeRelease(0);
     }
 
-    // Wait for GPU worker to finish its job
     if (_gpuWorkerThread)
-    {
-        QWaitCondition gpuResourcesSyncStageExecutedOnceCondition;
-        QMutex gpuResourcesSyncStageExecutedOnceMutex;
-        {
-            QMutexLocker scopedLocker(&gpuResourcesSyncStageExecutedOnceMutex);
-
-            // Dispatcher always runs after GPU resources sync stage
-            getGpuThreadDispatcher().invokeAsync(
-                [&gpuResourcesSyncStageExecutedOnceCondition, &gpuResourcesSyncStageExecutedOnceMutex]
-                ()
-                {
-                    QMutexLocker scopedLocker(&gpuResourcesSyncStageExecutedOnceMutex);
-                    gpuResourcesSyncStageExecutedOnceCondition.wakeAll();
-                });
-
-            // Wake up GPU worker thread
-            {
-                QMutexLocker scopedLocker(&_gpuWorkerThreadWakeupMutex);
-                _gpuWorkerThreadWakeup.wakeAll();
-            }
-
-            // Wait up to 2s for GPU resources sync stage to complete
-            gpuResourcesSyncStageExecutedOnceCondition.wait(&gpuResourcesSyncStageExecutedOnceMutex, 2000);
-        }
-    }
+        waitForGpuWorkerSync(2000);
 
     const bool leaveResources = _setupOptions.leaveResourcesToProcessExit;
 
@@ -902,12 +886,9 @@ bool OsmAnd::MapRenderer::postReleaseRendering(const bool gpuContextLost)
     // Stop GPU worker if it exists
     if (_gpuWorkerThread)
     {
-        // Deactivate worker thread
-        _gpuWorkerThreadIsAlive = false;
-
-        // Since _gpuWorkerAlive == false, wake up GPU worker thread to allow it to exit
         {
             QMutexLocker scopedLocker(&_gpuWorkerThreadWakeupMutex);
+            _gpuWorkerThreadIsAlive = false;
             _gpuWorkerThreadWakeup.wakeAll();
         }
 
