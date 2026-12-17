@@ -62,6 +62,7 @@ namespace OsmAnd
             sk_sp<const SkImage> createTileImage(
                 const QHash<BandIndex, sk_sp<const SkImage>>& bandImages,
                 const QList<BandIndex>& bands,
+                const QHash<BandIndex, std::shared_ptr<const GeoBandSettings>>& bandSettings,
                 const bool withWindAnimation);
 
             sk_sp<const SkImage> obtainRasterImage(int64_t dateTime, bool withWindVectors, bool& success);
@@ -250,8 +251,7 @@ namespace OsmAnd
             const int64_t dateTime,
             QByteArray& outData,
             bool forceDownload = false,
-            bool localData = false,
-            std::shared_ptr<const IQueryController> queryController = nullptr);
+            bool localData = false);
 
         bool preLockGeoTile(const TileId tileId, const ZoomLevel zoom);
         void lockGeoTile(const TileId tileId, const ZoomLevel zoom);
