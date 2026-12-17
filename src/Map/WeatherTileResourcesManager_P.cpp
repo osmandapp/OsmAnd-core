@@ -293,7 +293,10 @@ void OsmAnd::WeatherTileResourcesManager_P::obtainValue(
                 const QList<double>& values,
                 const std::shared_ptr<Metric>& metric)
             {
-                callback(requestSucceeded, point31, dateTime, values[band], nullptr);
+                if (requestSucceeded)
+                    callback(true, point31, dateTime, values[band], nullptr);
+                else
+                    callback(false, point31, dateTime, 0, nullptr);
             };
         
         resourceProvider->obtainValue(rr, rc);
