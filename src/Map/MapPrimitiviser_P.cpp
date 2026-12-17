@@ -40,6 +40,29 @@
 #define MAX_POLYGON_ORDER_IN_POLYGONS_LIST 10
 #define MIN_POLYLINE_ORDER_IN_POLYLINES_LIST (MAX_POLYGON_ORDER_IN_POLYGONS_LIST + 1)
 
+namespace
+{
+    bool isHanReader(const QString& languageId)
+    {
+        return languageId == QLatin1String("ja") || languageId == QLatin1String("zh")
+            || languageId.startsWith(QLatin1String("zh-"));
+    }
+
+    // Han characters and no Hangul or kana
+    bool isHanText(const QString& text)
+    {
+        bool han = false;
+        for (const auto c : text.toUcs4())
+        {
+            const auto script = QChar::script(c);
+            if (script == QChar::Script_Hangul || script == QChar::Script_Hiragana || script == QChar::Script_Katakana)
+                return false;
+            han = han || script == QChar::Script_Han;
+        }
+        return han;
+    }
+}
+
 namespace OsmAnd
 {
     inline uint qHash(const PointI& p, uint seed = 0) Q_DECL_NOTHROW
@@ -1870,6 +1893,26 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
         localizedNameRuleId = attributeMapping->enNameAttributeId;
     }
     
+    // Chinese and Japanese readers read Han characters: a Korean name in Hanja or a native name
+    // written in Han characters is shown instead of the English or transliterated one
+    if (isHanReader(localeLanguageId) && !captions.contains(localizedNameRuleId))
+    {
+        static const QString koHani(QStringLiteral("ko-hani"));
+        const auto citKoHaniRuleId = attributeMapping->localizedNameAttributes.constFind(&koHani);
+        const auto citNative = captions.constFind(attributeMapping->nativeNameAttributeId);
+        if (citKoHaniRuleId != attributeMapping->localizedNameAttributes.cend() &&
+            isHanText(captions.value(*citKoHaniRuleId)))
+        {
+            localizedNameRuleId = *citKoHaniRuleId;
+        }
+        else if (transliterate && citNative != citCaptionsEnd && isHanText(citNative.value()) &&
+            localizedNameRuleId != std::numeric_limits<uint32_t>::max())
+        {
+            captions.insert(localizedNameRuleId, citNative.value());
+            captionsOrder.insert(captionsOrder.indexOf(attributeMapping->nativeNameAttributeId) + 1, localizedNameRuleId);
+        }
+    }
+
     // sort captionsOrder by textOrder property
     QHash<uint32_t, int> textOrderMap;
 
