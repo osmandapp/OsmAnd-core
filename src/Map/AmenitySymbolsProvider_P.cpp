@@ -11,8 +11,6 @@
 #include "ObfPoiSectionInfo.h"
 #include <algorithm>
 
-#define LAYER_CAPTION_ORDER 46 // same as in MapMarker_P.cpp
-
 static const int kSkipTilesZoom = 13;
 static const int kSkipTileDivider = 16;
 static const int kTilePointsLimit = 25;
@@ -334,11 +332,9 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
                     {
                         const auto mapSymbolCaption = std::make_shared<BillboardRasterMapSymbol>(mapSymbolsGroup);
                         mapSymbolCaption->subsection = owner->subsection;
-                        mapSymbolCaption->order = LAYER_CAPTION_ORDER;
+                        mapSymbolCaption->order = MapSymbol::LayerCaptionOrder;
                         mapSymbolCaption->image = textImage;
                         mapSymbolCaption->contentClass = OsmAnd::MapSymbol::ContentClass::Caption;
-                        mapSymbolCaption->intersectsWithClasses.insert(
-                            mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text_layer_caption")));
                         mapSymbolCaption->intersectsWithClasses.insert(
                             mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text")));
                         mapSymbolCaption->setOffset(
