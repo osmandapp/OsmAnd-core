@@ -1056,6 +1056,8 @@ void OsmAnd::GPUAPI_OpenGL2plus::preprocessFragmentShader(
             #endif // GL_ARB_shader_texture_lod
             #ifdef GL_EXT_gpu_shader4
             #extension GL_EXT_gpu_shader4 : require
+            // GL_EXT_gpu_shader4 spells the GLSL 1.30 uint type as unsigned int.
+            #define uint unsigned int
             #endif // GL_EXT_gpu_shader4
 
             #define FRAGMENT_COLOR_OUTPUT gl_FragColor
