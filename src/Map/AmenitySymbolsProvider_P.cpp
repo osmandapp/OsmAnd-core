@@ -332,11 +332,11 @@ bool OsmAnd::AmenitySymbolsProvider_P::obtainData(
                     {
                         const auto mapSymbolCaption = std::make_shared<BillboardRasterMapSymbol>(mapSymbolsGroup);
                         mapSymbolCaption->subsection = owner->subsection;
-                        mapSymbolCaption->order = order + 1;
+                        mapSymbolCaption->order = MapSymbol::LayerCaptionOrder;
                         mapSymbolCaption->image = textImage;
                         mapSymbolCaption->contentClass = OsmAnd::MapSymbol::ContentClass::Caption;
                         mapSymbolCaption->intersectsWithClasses.insert(
-                            mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text_layer_caption")));
+                            mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text")));
                         mapSymbolCaption->setOffset(
                             PointI(0, icon->height() / 2 + textImage->height() / 2 + 2 * displayDensityFactor));
                         mapSymbolCaption->size = PointI(textImage->width(), textImage->height());

@@ -2245,17 +2245,16 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::plotBillboardRasterSymbol(
         if (renderable->queryIndex > -1 && !applyTerrainVisibilityFiltering(renderable->queryIndex, metric))
             return false;
 
-        if (!std::dynamic_pointer_cast<const MapMarker::SymbolsGroup>(renderable->mapSymbolGroup))
-        {
-            if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
-                return false;
+        // MapMarker icons have no intersection classes and are always passed through;
+        // captions collide with map texts (osmandapp/OsmAnd#23305, #17878)
+        if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
+            return false;
 
-            if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
-                return false;
+        if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
+            return false;
 
-            if (!addToIntersections(renderable, intersections, metric))
-                return false;
-        }
+        if (!addToIntersections(renderable, intersections, metric))
+            return false;
     }
     return true;
 }
@@ -3085,17 +3084,14 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::plotOnPathSymbol(
             //TODO: use symbolExtraTopSpace & symbolExtraBottomSpace from font via Rasterizer_P
             //        oobb.enlargeBy(PointF(3.0f*setupOptions.displayDensityFactor, 10.0f*setupOptions.displayDensityFactor)); /* 3dip; 10dip */
 
-            if (!std::dynamic_pointer_cast<const MapMarker::SymbolsGroup>(renderable->mapSymbolGroup))
-            {
-                if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
-                    return false;
+            if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
+                return false;
 
-                if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
-                    return false;
+            if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
+                return false;
 
-                if (!addToIntersections(renderable, intersections, metric))
-                    return false;
-            }
+            if (!addToIntersections(renderable, intersections, metric))
+                return false;
         }
 
         if (Q_UNLIKELY(debugSettings->showOnPath2dSymbolGlyphDetails))
@@ -3125,17 +3121,14 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::plotOnPathSymbol(
             //TODO: use symbolExtraTopSpace & symbolExtraBottomSpace from font via Rasterizer_P
             //        oobb.enlargeBy(PointF(3.0f*setupOptions.displayDensityFactor, 10.0f*setupOptions.displayDensityFactor)); /* 3dip; 10dip */
 
-            if (!std::dynamic_pointer_cast<const MapMarker::SymbolsGroup>(renderable->mapSymbolGroup))
-            {
-                if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
-                    return false;
+            if (!applyIntersectionWithOtherSymbolsFiltering(renderable, intersections, metric))
+                return false;
 
-                if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
-                    return false;
+            if (!applyMinDistanceToSameContentFromOtherSymbolFiltering(renderable, intersections, metric))
+                return false;
 
-                if (!addToIntersections(renderable, intersections, metric))
-                    return false;
-            }
+            if (!addToIntersections(renderable, intersections, metric))
+                return false;
         }
 
         if (Q_UNLIKELY(debugSettings->showOnPath3dSymbolGlyphDetails))
