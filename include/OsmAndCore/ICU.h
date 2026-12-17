@@ -31,6 +31,9 @@ namespace OsmAnd
         // By the official rules of the country of region where it has its own: the name of the OBF section
         // the text was read from, e.g. "Bulgaria_europe", or the map file name
         OSMAND_CORE_API QString OSMAND_CORE_CALL transliterateToLatinForRegion(const QString& input, const QString& region);
+        // Languages whose name:<language> stands in for a missing name:<lang>, in order: zh-hans and zh-hant for zh,
+        // zh for zh-hans and zh-hant; empty for other languages
+        OSMAND_CORE_API QStringList OSMAND_CORE_CALL getFallbackLanguages(const QString& lang);
         OSMAND_CORE_API QVector<int> OSMAND_CORE_CALL getTextWrapping(const QString& input, const int maxCharsPerLine, const int maxLines = 0);
         OSMAND_CORE_API QVector<QStringRef> OSMAND_CORE_CALL getTextWrappingRefs(const QString& input, const int maxCharsPerLine, const int maxLines = 0);
         OSMAND_CORE_API QStringList OSMAND_CORE_CALL wrapText(const QString& input, const int maxCharsPerLine, const int maxLines = 0);

@@ -533,7 +533,15 @@ QString OsmAnd::MapObject::getName(const QString lang, bool transliterate) const
     
     QString name = QString();
     if (!lang.isEmpty())
+    {
         name = getCaptionInLanguage(lang);
+        for (const auto& fallbackLang : OsmAnd::ICU::getFallbackLanguages(lang))
+        {
+            if (!name.isNull())
+                break;
+            name = getCaptionInLanguage(fallbackLang);
+        }
+    }
 
     if (name.isNull())
         name = getCaptionInNativeLanguage();
