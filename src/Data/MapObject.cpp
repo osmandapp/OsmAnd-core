@@ -535,11 +535,14 @@ QString OsmAnd::MapObject::getName(const QString lang, bool transliterate) const
     if (!lang.isEmpty())
     {
         name = getCaptionInLanguage(lang);
-        for (const auto& fallbackLang : OsmAnd::ICU::getFallbackLanguages(lang))
+        if (name.isNull())
         {
-            if (!name.isNull())
-                break;
-            name = getCaptionInLanguage(fallbackLang);
+            for (const auto& fallbackLang : OsmAnd::ICU::getFallbackLanguages(lang))
+            {
+                name = getCaptionInLanguage(fallbackLang);
+                if (!name.isNull())
+                    break;
+            }
         }
     }
 
