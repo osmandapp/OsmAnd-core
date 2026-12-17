@@ -1155,7 +1155,7 @@ bool OsmAnd::TileSqliteDatabase_P::getTileIds(
 
         int res;
 
-        const auto query = QStringLiteral("SELECT x, y FROM tiles WHERE z=:z");
+        const auto query = QStringLiteral("SELECT DISTINCT x, y FROM tiles WHERE z=:z");
         const auto statement =
             prepareStatement(_database, specification > 0 ? query + QStringLiteral(" AND s=:s") : query);
 
@@ -2405,7 +2405,8 @@ bool OsmAnd::TileSqliteDatabase_P::removeTilesData(
         for (auto& tileId : tileIds)
         {
             tileIdsBuff.push_back(tileId);
-            if (tileIdsBuff.size() >= 1024 || tileId == tileIds.last())
+            // Keep the OR expression below SQLite's default depth limit of 1000.
+            if (tileIdsBuff.size() >= 500 || tileId == tileIds.last())
             {
                 auto sql = QStringLiteral("DELETE FROM tiles WHERE (");
                 for (int i = 0; i < tileIdsBuff.size(); i++)
@@ -2641,6 +2642,8 @@ bool OsmAnd::TileSqliteDatabase_P::removePreviousTilesData(int64_t specification
                 sqlite3_errmsg(_database.get()));
             return false;
         }
+        if (sqlite3_changes(_database.get()) == 0)
+            return true;
     }
 
     recomputeMinMaxZoom();
