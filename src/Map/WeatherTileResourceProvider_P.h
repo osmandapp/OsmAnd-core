@@ -2,7 +2,6 @@
 #define _OSMAND_CORE_WEATHER_TILE_RESOURCE_PROVIDER_P_H_
 
 #include "stdlib_common.h"
-#include <bitset>
 
 #include "QtExtensions.h"
 #include "ignore_warnings_on_external_includes.h"
@@ -10,7 +9,6 @@
 #include <QMutex>
 #include <QQueue>
 #include <QSet>
-#include <QPair>
 #include <QReadWriteLock>
 #include <QThreadPool>
 #include <QWaitCondition>
@@ -123,7 +121,7 @@ namespace OsmAnd
         int _obtainValuePriority;
         QMap<ObtainValueRequestId, int> _recentObtainValuePriorities;
 
-        QList<TileId> _currentDownloadingTileIds;
+        QHash<QString, TileId> _currentDownloads;
         QList<TileId> _currentEvaluatingTileIds;
         mutable QAtomicInteger<int32_t> _requestsCount;
 
@@ -139,13 +137,14 @@ namespace OsmAnd
         std::array< QSet< TileId >, ZoomLevelsCount > _geoTilesInProcess;
         QWaitCondition _waitUntilAnyGeoTileIsProcessed;
         
-        mutable QReadWriteLock _geoDbLock;
+        mutable QReadWriteLock _dbLock;
         QHash<WeatherSource, std::shared_ptr<TileSqliteDatabase>> _geoTilesDbMap;
-
-        mutable QReadWriteLock _rasterDbLock;
-        QHash<QPair<WeatherSource, BandIndex>, std::shared_ptr<TileSqliteDatabase>> _rasterTilesDbMap;
-        std::shared_ptr<OsmAnd::TileSqliteDatabase> createRasterTilesDatabase(BandIndex band, WeatherSource weatherSource);
-        std::shared_ptr<OsmAnd::TileSqliteDatabase> createGeoTilesDatabase(WeatherSource weatherSource);
+        QHash<WeatherSource, std::shared_ptr<TileSqliteDatabase>> _rasterTilesDbMap;
+        std::shared_ptr<TileSqliteDatabase> getGeoTilesDatabase(WeatherSource source);
+        std::shared_ptr<TileSqliteDatabase> getRasterTilesDatabase(WeatherSource source, bool create = true);
+        std::shared_ptr<TileSqliteDatabase> createGeoTilesDatabase(WeatherSource source);
+        std::shared_ptr<TileSqliteDatabase> createRasterTilesDatabase(WeatherSource source, bool create);
+        void removePartialDownloads();
 
         mutable QMutex _contourTilesInProcessMutex;
         std::array< QSet< TileId >, ZoomLevelsCount > _contourTilesInProcess;
@@ -163,12 +162,13 @@ namespace OsmAnd
 
         bool isEmpty();
 
-        bool removeTileIds(
-            const std::shared_ptr<TileSqliteDatabase>& tilesDb,
+        // A null size requests deletion of the matching tiles.
+        bool calculateOrRemoveTiles(
             const QList<TileId>& tileIds,
             const QList<TileId>& excludeTileIds,
-            const ZoomLevel zoom,
-            const int64_t dateTime);
+            ZoomLevel zoom,
+            int64_t dateTime,
+            uint64_t* size);
 
     protected:
         WeatherTileResourceProvider_P(
@@ -230,7 +230,6 @@ namespace OsmAnd
         WeatherSource getWeatherSource() const;
         void setWeatherSource(const WeatherSource weatherSource);
         
-        QString getWeatherTilesUrlPrefix() const;
         QString getWeatherSourcePrefix(WeatherSource weatherSource) const;
         WeatherSource getStorageWeatherSource() const;
 
@@ -244,13 +243,8 @@ namespace OsmAnd
         QList<TileId> getCurrentDownloadingTileIds() const;
         QList<TileId> getCurrentEvaluatingTileIds() const;
 
-        bool obtainGeoTileTime(
-            const TileId tileId,
-            const ZoomLevel zoom,
-            const int64_t dateTime,
-            int64_t& outTime);
-
         int64_t obtainGeoTile(
+            WeatherSource source,
             const TileId tileId,
             const ZoomLevel zoom,
             const int64_t dateTime,
@@ -265,19 +259,13 @@ namespace OsmAnd
         void lockContourTile(const TileId tileId, const ZoomLevel zoom);
         void unlockContourTile(const TileId tileId, const ZoomLevel zoom);
 
-        std::shared_ptr<TileSqliteDatabase> getGeoTilesDatabase();
-        std::shared_ptr<TileSqliteDatabase> getRasterTilesDatabase(BandIndex band);
-
         bool importTileData(const QString& dbFilePath);
-
-        QList<BandIndex> getAllBandCombinations();
 
         uint64_t calculateTilesSize(
             const QList<TileId>& tileIds,
             const QList<TileId>& excludeTileIds,
             const ZoomLevel zoom,
-            const int64_t dateTime,
-            const bool rasterOnly = false);
+            const int64_t dateTime);
 
         bool removeTileDataBefore(
             const int64_t dateTime);
