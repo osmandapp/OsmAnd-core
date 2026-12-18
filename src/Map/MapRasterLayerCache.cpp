@@ -514,7 +514,7 @@ OsmAnd::MapRasterLayerCache::MapRasterLayerCache(
     meta.setSpecificated(QStringLiteral("yes"));
     meta.setTileSize(_tileSize);
     if (!_database.storeMeta(meta) || !_database.enableTileTimeSupport() || !_database.enableRasterTileSupport()
-        || !_database.trimToSize(_maxBytes - _maxBytes / 10, (_maxBytes / 10) * 6))
+        || !_database.trimToSize(_maxBytes))
         _database.close(false, false);
 }
 
@@ -731,7 +731,7 @@ void OsmAnd::MapRasterLayerCache::writeNow(const IMapTiledDataProvider::Request&
         QByteArray::fromRawData(static_cast<const char*>(encoded->data()), int(encoded->size())),
         created, 0, 0, 0, &raster, false, staticWeight))
     {
-        _database.trimToSize(_maxBytes - _maxBytes / 10, (_maxBytes / 10) * 6, _maxBytes / 10);
+        _database.trimToSize(_maxBytes, _maxBytes / 10);
     }
 }
 

@@ -34,10 +34,23 @@ namespace OsmAnd
             "id INTEGER PRIMARY KEY CHECK(id=1), size INTEGER NOT NULL, added INTEGER NOT NULL)";
 
     private:
+        struct TrimLimits
+        {
+            explicit TrimLimits(uint64_t maxBytes)
+                : thresholdBytes((maxBytes / 10) * 9)
+                , targetBytes((maxBytes / 10) * 8)
+            {
+            }
+
+            const uint64_t thresholdBytes;
+            const uint64_t targetBytes;
+        };
+
         mutable QReadWriteLock _lock;
         std::shared_ptr<sqlite3> _database;
         QAtomicInt _isOpened;
         const bool _updateBoundsAfterEviction;
+        uint64_t _sizeLimit = 0;
 
         mutable QMutex _metaLock;
         mutable std::shared_ptr<Meta> _meta;
@@ -54,6 +67,11 @@ namespace OsmAnd
         mutable AreaI _cachedBbox31;
         mutable std::array<AreaI, ZoomLevelsCount> _cachedBboxes31;
         void resetCachedInfo();
+        bool storeTileLocked(const std::shared_ptr<sqlite3_stmt>& statement, bool timeSupported, bool& removed);
+        bool enforceSizeLimitLocked(bool timeSupported, bool& removed);
+        bool trimTilesLocked(const TrimLimits& limits, const QString& order,
+            bool raster, bool& removed, bool updateRasterSize = false);
+        void refreshBoundsAfterStore(ZoomLevel zoom, bool removed, bool updateTileBounds);
         void refreshBoundsAfterEviction();
         bool setMinMaxZoom(OsmAnd::ZoomLevel minZoom, OsmAnd::ZoomLevel maxZoom);
 
@@ -98,6 +116,9 @@ namespace OsmAnd
         bool isOpened() const;
         bool open(const bool withSpecification = false);
         bool close(bool compact = true, bool saveMeta = true);
+
+        uint64_t getSizeLimit() const;
+        void setSizeLimit(uint64_t maxBytes);
 
         bool isTileTimeSupported() const;
         bool hasTimeColumn() const;
@@ -164,7 +185,7 @@ namespace OsmAnd
         bool removeSpecificTilesData(int64_t specification);
         bool removePreviousTilesData(int64_t specification);
         bool removeOlderTilesData(int64_t time);
-        bool trimToSize(uint64_t maxBytes, uint64_t targetBytes, uint64_t checkIntervalBytes = 0);
+        bool trimToSize(uint64_t maxBytes, uint64_t checkIntervalBytes = 0);
         bool removeTilesData(AreaI bbox31, bool strict = true);
         bool removeTilesData(AreaI bbox31, ZoomLevel zoom, bool strict = true);
         
