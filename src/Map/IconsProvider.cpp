@@ -1,14 +1,20 @@
 #include "IconsProvider.h"
 
+#include <atomic>
+#include <QDataStream>
 #include <OsmAndCore/ICoreResourcesProvider.h>
 #include "SkiaUtilities.h"
 #include "Logging.h"
+
+// Bundled resources are fixed for the Core session. External overrides have no revision API.
+static std::atomic<quint64> nextExternalGeneration{1};
 
 OsmAnd::IconsProvider::IconsProvider(
     const QString& pathFormat_,
     const std::shared_ptr<const ICoreResourcesProvider>& externalResourcesProvider_,
     const float displayDensityFactor_)
-    : pathFormat(pathFormat_)
+    : _externalGeneration(externalResourcesProvider_ ? nextExternalGeneration.fetch_add(1) : 0)
+    , pathFormat(pathFormat_)
     , externalResourcesProvider(externalResourcesProvider_)
     , displayDensityFactor(displayDensityFactor_)
 {
@@ -18,49 +24,59 @@ OsmAnd::IconsProvider::~IconsProvider()
 {
 }
 
-bool OsmAnd::IconsProvider::obtainIcon(const QString& name, const float scale, const bool colorable, sk_sp<const SkImage>& outIcon) const
+bool OsmAnd::IconsProvider::obtainIcon(
+    const QString& name, const float scale, const bool colorable, SymbolIcon& outIcon) const
 {
     QMutexLocker scopedLocker(&_mutex);
 
-    const auto key = makeIconKey(name, scale, colorable);
+    const auto path = makeIconPath(name, colorable);
+    const auto rasterScale = scale * displayDensityFactor;
+    const auto key = qMakePair(path, rasterScale);
     auto citIcon = _cache.constFind(key);
     if (citIcon == _cache.cend())
     {
         QByteArray data;
-        if (!obtainResourceByPath(makeIconPath(name, colorable), data))
+        quint64 generation;
+        bool useDensity;
+        if (!obtainResourceByPath(path, data, generation, useDensity))
             return false;
 
-        const auto image = SkiaUtilities::createImageFromVectorData(data, scale * displayDensityFactor);
-        if (!image)
+        SymbolIcon icon;
+        QDataStream stream(&icon.key, QIODevice::WriteOnly);
+        stream << quint8('R') << generation << path << useDensity;
+        if (useDensity)
+            stream << displayDensityFactor;
+        stream << rasterScale;
+
+        icon.image = SkiaUtilities::createImageFromVectorData(data, rasterScale);
+        if (!icon.image)
             return false;
 
-        citIcon = _cache.insert(key, image);
+        citIcon = _cache.insert(key, icon);
     }
 
     outIcon = *citIcon;
     return true;
 }
 
-bool OsmAnd::IconsProvider::obtainResourceByPath(const QString& path, QByteArray& outResource) const
+bool OsmAnd::IconsProvider::obtainResourceByPath(
+    const QString& path, QByteArray& outResource, quint64& generation, bool& useDensity) const
 {
-    bool ok = false;
-
     if (path.isEmpty())
         return false;
 
-    if (externalResourcesProvider)
+    const auto obtain = [&](const std::shared_ptr<const ICoreResourcesProvider>& provider, quint64 sourceGeneration)
     {
-        outResource = externalResourcesProvider->containsResource(path, displayDensityFactor)
-            ? externalResourcesProvider->getResource(path, displayDensityFactor, &ok)
-            : externalResourcesProvider->getResource(path, &ok);
-
-        if (ok)
-            return true;
-    }
-
-    outResource = getCoreResourcesProvider()->containsResource(path, displayDensityFactor)
-        ? getCoreResourcesProvider()->getResource(path, displayDensityFactor, &ok)
-        : getCoreResourcesProvider()->getResource(path, &ok);
+        bool ok = false;
+        generation = sourceGeneration;
+        useDensity = provider->containsResource(path, displayDensityFactor);
+        outResource = useDensity ? provider->getResource(path, displayDensityFactor, &ok)
+                                 : provider->getResource(path, &ok);
+        return ok;
+    };
+    if (externalResourcesProvider && obtain(externalResourcesProvider, _externalGeneration))
+        return true;
+    const bool ok = obtain(getCoreResourcesProvider(), 0);
     if (!ok)
         LogPrintf(LogSeverityLevel::Warning,
             "Resource '%s' (requested by MapPresentationEnvironment) was not found", qPrintable(path));
@@ -87,13 +103,6 @@ bool OsmAnd::IconsProvider::containsResource(const QString& name, bool colorable
     return !((*citName).isNull());
 }
 
-QString OsmAnd::IconsProvider::makeIconKey(const QString& name, const float scale, const bool colorable) const
-{
-    return colorable
-        ? QLatin1String("%1_%2").arg(name).arg(static_cast<int>(scale * 1000))
-        : QLatin1String("c_%1_%2").arg(name).arg(static_cast<int>(scale * 1000));
-}
-
 QString OsmAnd::IconsProvider::makeIconPath(const QString& name, const bool colorable) const
 {
     return colorable
@@ -106,6 +115,16 @@ bool OsmAnd::IconsProvider::obtainIcon(
     const float scale,
     sk_sp<const SkImage>& outIcon,
     bool* const outColorable /*= nullptr*/) const
+{
+    SymbolIcon icon;
+    if (!obtainIcon(name, scale, icon, outColorable))
+        return false;
+    outIcon = icon.image;
+    return true;
+}
+
+bool OsmAnd::IconsProvider::obtainIcon(
+    const QString& name, const float scale, SymbolIcon& outIcon, bool* outColorable) const
 {
     if (containsResource(name, false) && obtainIcon(name, scale, false, outIcon))
     {

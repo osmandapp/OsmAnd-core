@@ -107,6 +107,16 @@ bool OsmAnd::MapPresentationEnvironment::obtainIcon(
     const float scale,
     sk_sp<const SkImage>& outIcon) const
 {
+    SymbolIcon icon;
+    if (!obtainSymbolIcon(name, scale, icon))
+        return false;
+    outIcon = icon.image;
+    return true;
+}
+
+bool OsmAnd::MapPresentationEnvironment::obtainSymbolIcon(
+    const QString& name, float scale, SymbolIcon& outIcon) const
+{
     return _p->obtainIcon(name, scale, outIcon);
 }
 

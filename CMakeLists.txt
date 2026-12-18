@@ -1,7 +1,7 @@
 project(OsmAndCore)
 
 # Bump this number each time a new source file is committed to repository,
-# source file removed from repository or renamed: 201
+# source file removed from repository or renamed: 202
 
 set(target_specific_sources "")
 set(target_specific_public_definitions "")

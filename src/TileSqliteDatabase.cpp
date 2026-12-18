@@ -216,12 +216,16 @@ bool OsmAnd::TileSqliteDatabase::retrieveTileData(
     return _p->retrieveTileData(tileId, zoom, specification, outData, pOutTime, pOutTimestamp);
 }
 
+int OsmAnd::TileSqliteDatabase::rasterWeightHour(int64_t time)
+{
+    return static_cast<int>(((std::max<int64_t>(time, 946684800000ll) - 946684800000ll) / 3600000ll) & 0xfffff);
+}
+
 bool OsmAnd::TileSqliteDatabase::retrieveRasterPayload(
     TileId tileId, ZoomLevel zoom, int64_t specification, RasterPayload payload,
-    ZoomLevel detailedZoom, const QByteArray& cacheKey, int maxBytes, QByteArray& outData, int64_t& outTimestamp) const
+    ZoomLevel detailedZoom, const QByteArray& cacheKey, int maxBytes, QByteArray& outData)
 {
-    return _p->retrieveRasterPayload(tileId, zoom, specification, payload, detailedZoom, cacheKey, maxBytes,
-        outData, outTimestamp);
+    return _p->retrieveRasterPayload(tileId, zoom, specification, payload, detailedZoom, cacheKey, maxBytes, outData);
 }
 
 bool OsmAnd::TileSqliteDatabase::obtainTileData(
@@ -272,10 +276,11 @@ bool OsmAnd::TileSqliteDatabase::storeTileData(
     float minValue /* = 0*/,
     float maxValue /* = 0*/,
     const RasterTileData* pRasterData /* = nullptr */,
-    bool updateTileBounds /* = true */)
+    bool updateTileBounds /* = true */,
+    int64_t staticWeight /* = 0 */)
 {
     return _p->storeTileData(tileId, zoom, specification, data, time, timestamp,
-        minValue, maxValue, pRasterData, updateTileBounds);
+        minValue, maxValue, pRasterData, updateTileBounds, staticWeight);
 }
 
 bool OsmAnd::TileSqliteDatabase::updateTileTimestamp(

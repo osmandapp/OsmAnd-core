@@ -1080,42 +1080,34 @@ void OsmAnd::GPUAPI_OpenGLES2plus::preprocessShader(QString& code)
     QString shaderHeader;
     if (glslVersion >= 300)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 300 es                                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT in                                                                                                   ""\n"
-            "#define PARAM_OUTPUT out                                                                                           ""\n"
-            "#define PARAM_INPUT in                                                                                             ""\n"
-            "#define PARAM_FLAT_OUTPUT flat out                                                                                 ""\n"
-            "#define PARAM_FLAT_INPUT flat in                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture                                                                                  ""\n"
-            "#define SAMPLE_TEXTURE_2D_SHADOW texture                                                                           ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD textureLod                                                                           ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 300 es
+
+            #define INPUT in
+            #define PARAM_OUTPUT out
+            #define PARAM_INPUT in
+            #define PARAM_FLAT_OUTPUT flat out
+            #define PARAM_FLAT_INPUT flat in
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture
+            #define SAMPLE_TEXTURE_2D_SHADOW texture
+            #define SAMPLE_TEXTURE_2D_LOD textureLod
+        )GLSL"));
     }
     else if (glslVersion >= 100)
     {
-        shaderHeader = QStringLiteral(
-            // Declare version of GLSL used
-            "#version 100                                                                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // General definitions
-            "#define INPUT attribute                                                                                            ""\n"
-            "#define PARAM_OUTPUT varying                                                                                       ""\n"
-            "#define PARAM_INPUT varying                                                                                        ""\n"
-            "#define PARAM_FLAT_OUTPUT varying                                                                                  ""\n"
-            "#define PARAM_FLAT_INPUT varying                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Features definitions
-            "#define TEXTURE_LOD_SUPPORTED %TextureLodSupported%                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D texture2D                                                                                ""\n"
-            "#define SAMPLE_TEXTURE_2D_LOD texture2DLodEXT                                                                      ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(#version 100
+
+            #define INPUT attribute
+            #define PARAM_OUTPUT varying
+            #define PARAM_INPUT varying
+            #define PARAM_FLAT_OUTPUT varying
+            #define PARAM_FLAT_INPUT varying
+
+            #define TEXTURE_LOD_SUPPORTED %TextureLodSupported%
+            #define SAMPLE_TEXTURE_2D texture2D
+            #define SAMPLE_TEXTURE_2D_LOD texture2DLodEXT
+        )GLSL"));
     }
     else
     {
@@ -1133,37 +1125,35 @@ void OsmAnd::GPUAPI_OpenGLES2plus::preprocessVertexShader(QString& code)
     QString commonHeader;
     preprocessShader(commonHeader);
 
+    // Some mobile drivers omit GL_FRAGMENT_PRECISION_HIGH. Set the default precisions explicitly.
     QString shaderHeader;
     if (glslVersion >= 300)
     {
-        shaderHeader = QStringLiteral(
-            // Set default precisions (this should be the default, but never trust mobile drivers)
-            "#ifndef GL_FRAGMENT_PRECISION_HIGH                                                                                 ""\n"
-            "#define GL_FRAGMENT_PRECISION_HIGH 1                                                                               ""\n"
-            "#endif                                                                                                             ""\n"
-            "precision highp float;                                                                                             ""\n"
-            "precision highp int;                                                                                               ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifndef GL_FRAGMENT_PRECISION_HIGH
+            #define GL_FRAGMENT_PRECISION_HIGH 1
+            #endif
+            precision highp float;
+            precision highp int;
+        )GLSL"));
     }
     else if (glslVersion >= 100)
     {
-        shaderHeader = QStringLiteral(
-            // It have been reported that GL_FRAGMENT_PRECISION_HIGH may not be defined in some cases
-            "#ifndef GL_FRAGMENT_PRECISION_HIGH                                                                                 ""\n"
-            "#if %HighPrecisionSupported%                                                                                       ""\n"
-            "#define GL_FRAGMENT_PRECISION_HIGH 1                                                                               ""\n"
-            "#endif                                                                                                             ""\n"
-            "#endif                                                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Set default precisions (this should be the default, but never trust mobile drivers)
-            "#ifdef GL_FRAGMENT_PRECISION_HIGH                                                                                  ""\n"
-            "precision highp float;                                                                                             ""\n"
-            "precision highp int;                                                                                               ""\n"
-            "#else                                                                                                              ""\n"
-            "precision mediump float;                                                                                           ""\n"
-            "precision mediump int;                                                                                             ""\n"
-            "#endif                                                                                                             ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifndef GL_FRAGMENT_PRECISION_HIGH
+            #if %HighPrecisionSupported%
+            #define GL_FRAGMENT_PRECISION_HIGH 1
+            #endif
+            #endif
+
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            precision highp int;
+            #else
+            precision mediump float;
+            precision mediump int;
+            #endif
+        )GLSL"));
     }
     else
     {
@@ -1180,50 +1170,46 @@ void OsmAnd::GPUAPI_OpenGLES2plus::preprocessFragmentShader(
     QString commonHeader;
     preprocessShader(commonHeader);
 
+    // Some mobile drivers omit GL_FRAGMENT_PRECISION_HIGH. Set the default precisions explicitly.
     QString shaderHeader;
     if (glslVersion >= 300)
     {
-        shaderHeader = QStringLiteral(
-            // Set default precisions (this should be the default, but never trust mobile drivers)
-            "#ifndef GL_FRAGMENT_PRECISION_HIGH                                                                                 ""\n"
-            "#define GL_FRAGMENT_PRECISION_HIGH 1                                                                               ""\n"
-            "#endif                                                                                                             ""\n"
-            "precision highp float;                                                                                             ""\n"
-            "precision highp int;                                                                                               ""\n"
-            "                                                                                                                   ""\n"
-            // Fragment shader output declaration
-            "#define FRAGMENT_COLOR_OUTPUT out_FragColor                                                                        ""\n"
-            "out %FragmentTypePrecision% %FragmentTypePrefix%vec4 out_FragColor;                                                ""\n"
-            "                                                                                                                   ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifndef GL_FRAGMENT_PRECISION_HIGH
+            #define GL_FRAGMENT_PRECISION_HIGH 1
+            #endif
+            precision highp float;
+            precision highp int;
+
+            #define FRAGMENT_COLOR_OUTPUT out_FragColor
+            out %FragmentTypePrecision% %FragmentTypePrefix%vec4 out_FragColor;
+        )GLSL"));
     }
     else if (glslVersion >= 100)
     {
         assert(fragmentTypePrefix.isEmpty());
         assert(fragmentTypePrecision.isEmpty());
-        shaderHeader = QStringLiteral(
-            // Make some extensions required
-            "#ifdef GL_EXT_shader_texture_lod                                                                                   ""\n"
-            "#extension GL_EXT_shader_texture_lod : require                                                                     ""\n"
-            "#endif // GL_EXT_shader_texture_lod                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            // It have been reported that GL_FRAGMENT_PRECISION_HIGH may not be defined in some cases
-            "#ifndef GL_FRAGMENT_PRECISION_HIGH                                                                                 ""\n"
-            "#if %HighPrecisionSupported%                                                                                       ""\n"
-            "#define GL_FRAGMENT_PRECISION_HIGH 1                                                                               ""\n"
-            "#endif                                                                                                             ""\n"
-            "#endif                                                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Set default precisions (this should be the default, but never trust mobile drivers)
-            "#ifdef GL_FRAGMENT_PRECISION_HIGH                                                                                  ""\n"
-            "precision highp float;                                                                                             ""\n"
-            "precision highp int;                                                                                               ""\n"
-            "#else                                                                                                              ""\n"
-            "precision mediump float;                                                                                           ""\n"
-            "precision mediump int;                                                                                             ""\n"
-            "#endif                                                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Fragment shader output declaration
-            "#define FRAGMENT_COLOR_OUTPUT gl_FragColor                                                                         ""\n");
+        shaderHeader = unindentShader(QStringLiteral(R"GLSL(
+            #ifdef GL_EXT_shader_texture_lod
+            #extension GL_EXT_shader_texture_lod : require
+            #endif // GL_EXT_shader_texture_lod
+
+            #ifndef GL_FRAGMENT_PRECISION_HIGH
+            #if %HighPrecisionSupported%
+            #define GL_FRAGMENT_PRECISION_HIGH 1
+            #endif
+            #endif
+
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            precision highp int;
+            #else
+            precision mediump float;
+            precision mediump int;
+            #endif
+
+            #define FRAGMENT_COLOR_OUTPUT gl_FragColor
+        )GLSL"));
     }
     else
     {

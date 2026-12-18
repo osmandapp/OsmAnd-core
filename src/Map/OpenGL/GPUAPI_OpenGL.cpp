@@ -168,6 +168,62 @@ QByteArray OsmAnd::GPUAPI_OpenGL::readProgramBinary(
     return QByteArray();
 }
 
+QString OsmAnd::unindentShader(QString source)
+{
+    // Single-line declarations end inline. Multiline blocks start one level inside
+    // the closing delimiter, even when the entire snippet is nested inside main().
+    const auto lastLine = source.lastIndexOf(QLatin1Char('\n')) + 1;
+    int indent = 0;
+    while (lastLine + indent < source.size() && source.at(lastLine + indent) == QLatin1Char(' '))
+        ++indent;
+    if (lastLine + indent == source.size())
+    {
+        source.truncate(lastLine);
+        indent += 4;
+    }
+    source.replace(QLatin1Char('\n') + QString(indent, QLatin1Char(' ')), QStringLiteral("\n"));
+    return source;
+}
+
+static QString formatShaderSource(const char* source)
+{
+    // Number the exact lines passed to the driver, including blank lines and the generated header.
+    auto lines = QString::fromUtf8(source).split(QLatin1Char('\n'));
+    if (lines.last().isEmpty())
+        lines.removeLast();
+
+    const QRegularExpression trailingWhitespace(QStringLiteral("\\s+$"));
+    const QRegularExpression macroBreak(QStringLiteral("(?<=\\S)(?= {4}|\\})"));
+    for (int i = 0; i < lines.size(); ++i)
+    {
+        auto& line = lines[i];
+        line.remove(trailingWhitespace);
+        // GLSL 1.20 macros must stay on one physical line. Show their indented statements as continuations.
+        if (line.startsWith(QLatin1String("#define ")))
+            line.replace(macroBreak, QStringLiteral("\n     | "));
+        line.prepend(QStringLiteral("%1 | ").arg(i + 1, 4));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+static void logShaderCompilationError(const QByteArray& message)
+{
+    int start = 0;
+#if defined(OSMAND_TARGET_OS_android)
+    // __android_log_vprint formats into a 1024-byte buffer, including the terminating NUL.
+    constexpr int maxChunkSize = 1024 - 1;
+    while (message.size() - start > maxChunkSize)
+    {
+        int end = message.lastIndexOf('\n', start + maxChunkSize);
+        if (end <= start)
+            end = start + maxChunkSize;
+        OsmAnd::LogPrintf(OsmAnd::LogSeverityLevel::Error, "%s", message.mid(start, end - start).constData());
+        start = end + (message.at(end) == '\n' ? 1 : 0);
+    }
+#endif
+    OsmAnd::LogPrintf(OsmAnd::LogSeverityLevel::Error, "%s", message.constData() + start);
+}
+
 GLuint OsmAnd::GPUAPI_OpenGL::compileShader(GLenum shaderType, const char* source)
 {
     GL_CHECK_PRESENT(glCreateShader);
@@ -208,55 +264,34 @@ GLuint OsmAnd::GPUAPI_OpenGL::compileShader(GLenum shaderType, const char* sourc
 
         //WORKAROUND: Some drivers report incorrect length of the log
         //  - Qualcomm Adreno https://developer.qualcomm.com/forum/qdevnet-forums/mobile-technologies/mobile-gaming-graphics-optimization-adreno/26795
-        bool logBufferSizeWorkaround = false;
-        if (logBufferSize <= 0)
-        {
+        const bool logBufferSizeWorkaround = logBufferSize <= 0;
+        if (logBufferSizeWorkaround)
             logBufferSize = 4096;
-            logBufferSizeWorkaround = true;
-        }
 
-        const auto logBuffer = new GLchar[logBufferSize];
-        memset(logBuffer, 0, sizeof(GLchar) * logBufferSize);
-
+        QByteArray logBuffer(logBufferSize, '\0');
         GLsizei actualLogLength = 0;
-        glGetShaderInfoLog(shader, logBufferSize, &actualLogLength, logBuffer);
+        glGetShaderInfoLog(shader, logBufferSize, &actualLogLength, logBuffer.data());
         GL_CHECK_RESULT;
 
-        //WORKAROUND: Sometimes compilation fails without a reason, but at least report glGetError() value
-        if (logBuffer[0] == '\0')
+        QByteArray message = "Failed to compile GLSL ";
+        message += shaderType == GL_VERTEX_SHADER ? "vertex shader" : "fragment shader";
+        if (logBuffer.at(0) == '\0')
         {
-            sprintf(logBuffer,
-                "Driver haven't reported compilation failure reason, last result code was 0x%08x",
-                compilationResult);
-            logBufferSizeWorkaround = false;
-        }
-
-        if (logBufferSizeWorkaround)
-        {
-            LogPrintf(LogSeverityLevel::Error,
-                "Failed to compile GLSL shader (driver is buggy so errors log may be incomplete):\n"
-                "%s\n"
-                "Source:\n"
-                "-------SHADER BEGIN-------\n"
-                "%s\n"
-                "--------SHADER END--------",
-                logBuffer,
-                source);
+            message += QString::asprintf("\nNo driver diagnostic. Last OpenGL result was 0x%08x\n", compilationResult).toUtf8();
         }
         else
         {
-            LogPrintf(LogSeverityLevel::Error,
-                "Failed to compile GLSL shader:\n"
-                "%s\n"
-                "Source:\n"
-                "-------SHADER BEGIN-------\n"
-                "%s\n"
-                "--------SHADER END--------",
-                logBuffer,
-                source);
+            if (logBufferSizeWorkaround)
+                message += " (driver log may be incomplete)";
+            message += '\n';
+            message += logBuffer.constData();
+            if (!message.endsWith('\n'))
+                message += '\n';
         }
-
-        delete[] logBuffer;
+        message += "-------SHADER BEGIN-------\n";
+        message += formatShaderSource(source).toUtf8();
+        message += "\n--------SHADER END--------";
+        logShaderCompilationError(message);
 
         glDeleteShader(shader);
 

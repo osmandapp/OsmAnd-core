@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <QSet>
 #include <QHash>
-#include <QPair>
 
 #include "OpenGL/GPUAPI_OpenGL.h"
 #include "AtlasMapRenderer_OpenGL.h"
@@ -19,127 +18,64 @@
 #include "Logging.h"
 
 #define BUILDINGS_FADE_ANIMATION_PERIOD 500
+#define BUILDINGS_APPEAR_ELEVATION_ANGLE 69.0f
+#define BUILDINGS_DISAPPEAR_ELEVATION_ANGLE 71.0f
 
 using namespace OsmAnd;
 
 namespace
 {
-    const QString vertexShaderBase = QString(R"(
-            INPUT ivec2 in_vs_location31;
-            INPUT vec2 in_vs_heights;
-            
-            %ColorInOutDeclaration%
-            %ShadowVertexDeclaration%
-            
-            uniform mat4 param_vs_mPerspectiveProjectionView;
-            uniform vec4 param_vs_resultScale;
-            uniform ivec2 param_vs_target31;
-            uniform int param_vs_zoomLevel;
-            uniform float param_vs_metersPerUnit;
-            uniform float param_vs_zScaleFactor;
-            
-            const int MAX_TILE_NUMBER = (1 << 31) - 1;
-            const int MIDDLE_TILE_NUMBER = MAX_TILE_NUMBER / 2 + 1;
-            
-            ivec2 shortestVector31(ivec2 p0, ivec2 p1)
-            {
-                ivec2 offset = p1 - p0;
-                ivec2 signOffset = sign(offset);
-                ivec2 absOffset = abs(offset);
-                
-                ivec2 needsCorrection = ivec2(
-                    absOffset.x >= MIDDLE_TILE_NUMBER ? 1 : 0,
-                    absOffset.y >= MIDDLE_TILE_NUMBER ? 1 : 0
-                );
-                
-                offset.x = offset.x - signOffset.x * needsCorrection.x * (MAX_TILE_NUMBER + 1);
-                offset.y = offset.y - signOffset.y * needsCorrection.y * (MAX_TILE_NUMBER + 1);
-                
-                return offset;
-            }
+    const QString vertexShaderBase = unindentShader(QStringLiteral(R"GLSL(
+        INPUT ivec2 in_vs_location31;
+        INPUT vec2 in_vs_heights;
+        %ColorInOutDeclaration%
+        uniform mat4 param_vs_mPerspectiveProjectionView;
+        uniform vec4 param_vs_resultScale;
+        uniform ivec2 param_vs_target31;
+        uniform int param_vs_zoomLevel;
+        uniform float param_vs_metersPerUnit;
+        uniform float param_vs_zScaleFactor;
+        %ShadowVertexShader%
+        const int MAX_TILE_NUMBER = (1 << 31) - 1;
+        const int MIDDLE_TILE_NUMBER = MAX_TILE_NUMBER / 2 + 1;
 
-            void main()
-            {
-                float vertexHeight = in_vs_heights.x / param_vs_metersPerUnit;
-                float terrainElevation = in_vs_heights.y * param_vs_zScaleFactor / param_vs_metersPerUnit;
-                float elevation = terrainElevation + vertexHeight;
-        
-                ivec2 offset31 = shortestVector31(param_vs_target31, in_vs_location31);
-                float tileFactor = 100.0 / float(1 << (31 - param_vs_zoomLevel));
-                vec2 offsetFromTarget = vec2(offset31) * tileFactor;
-                vec3 worldPos = vec3(offsetFromTarget.x, elevation, offsetFromTarget.y);
+        ivec2 shortestVector31(ivec2 p0, ivec2 p1)
+        {
+            ivec2 offset = p1 - p0;
+            ivec2 signOffset = sign(offset);
+            ivec2 absOffset = abs(offset);
 
-                %ColorCalculation%
-                %ShadowVertexCalculation%
-                
-                vec4 v = param_vs_mPerspectiveProjectionView * vec4(worldPos, 1.0);
-                gl_Position = v * param_vs_resultScale;
-            }
-        )");
+            ivec2 needsCorrection = ivec2(
+                absOffset.x >= MIDDLE_TILE_NUMBER ? 1 : 0,
+                absOffset.y >= MIDDLE_TILE_NUMBER ? 1 : 0
+            );
 
-    const QString shadowVertexDeclaration = QString(R"(
-            uniform mat4 param_vs_mDirectSunlightProjection;
-            PARAM_OUTPUT highp vec4 v2f_shadowPosition;
-        )");
+            offset.x = offset.x - signOffset.x * needsCorrection.x * (MAX_TILE_NUMBER + 1);
+            offset.y = offset.y - signOffset.y * needsCorrection.y * (MAX_TILE_NUMBER + 1);
 
-    const QString shadowVertexCalculation = QString(R"(
-                v2f_shadowPosition = param_vs_mDirectSunlightProjection * vec4(worldPos, 1.0);
-                v2f_shadowPosition.y *= param_vs_resultScale.y;
-        )");
+            return offset;
+        }
 
-    const QString shadowFragmentShader = QString(R"(
-            PARAM_INPUT highp vec4 v2f_shadowPosition;
-            uniform highp sampler2DShadow param_fs_shadowmap;
-            uniform highp float param_fs_shadowmapTexelSize;
+        void main()
+        {
+            float vertexHeight = in_vs_heights.x / param_vs_metersPerUnit;
+            float terrainElevation = in_vs_heights.y * param_vs_zScaleFactor / param_vs_metersPerUnit;
+            float elevation = terrainElevation + vertexHeight;
 
-            float sampleShadowmap(highp vec3 p, float part)
-            {
-                highp float halfTexelSize = param_fs_shadowmapTexelSize * 0.5;
-                p.xy = clamp(p.xy, vec2(halfTexelSize), vec2(1.0 - halfTexelSize));
-                p.y = (p.y + part) / 2.0;
-                p.z = clamp(p.z, 0.0, 1.0 - 1e-5);
-                return SAMPLE_TEXTURE_2D_SHADOW(param_fs_shadowmap, p);
-            }
+            ivec2 offset31 = shortestVector31(param_vs_target31, in_vs_location31);
+            float tileFactor = 100.0 / float(1 << (31 - param_vs_zoomLevel));
+            vec2 offsetFromTarget = vec2(offset31) * tileFactor;
+            vec3 worldPos = vec3(offsetFromTarget.x, elevation, offsetFromTarget.y);
+        %ColorCalculation%
+        %ShadowVertexCalculation%
+            vec4 v = param_vs_mPerspectiveProjectionView * vec4(worldPos, 1.0);
+            gl_Position = v * param_vs_resultScale;
+        }
+    )GLSL"));
 
-            float inShadow(float part, bool isLit)
-            {
-                highp vec3 p = v2f_shadowPosition.xyz / max(v2f_shadowPosition.w, 1e-8);
-                p = p * 0.5 + 0.5;
-                highp vec3 dx = dFdx(p);
-                highp vec3 dy = dFdy(p);
-                if (v2f_shadowPosition.w <= 0.0 || !all(greaterThanEqual(p, vec3(0.0))) ||
-                    !all(lessThanEqual(p, vec3(1.0))))
-                    return 0.0;
-
-                p.z -= 1e-5;
-                highp vec3 plane = cross(dx, dy);
-                if (plane.z < 0.0 && !isLit)
-                    return 1.0;
-                highp float scale = dot(dx.xy, dx.xy) + dot(dy.xy, dy.xy);
-                if (!(scale > 0.0 && abs(plane.z) > 1e-4 * scale))
-                    return sampleShadowmap(p, part);
-                highp vec2 gradient = -plane.xy / plane.z;
-                if (!all(lessThan(abs(gradient), vec2(1e20))))
-                    return sampleShadowmap(p, part);
-
-                p.z -= min(dot(abs(gradient), vec2(param_fs_shadowmapTexelSize)), param_fs_shadowmapTexelSize);
-
-                float shadow = 0.0;
-                for (int y = -1; y <= 1; y++)
-                {
-                    for (int x = -1; x <= 1; x++)
-                    {
-                        highp vec2 offset = vec2(float(x), float(y)) * param_fs_shadowmapTexelSize;
-                        highp float depthCorrection = clamp(dot(gradient, offset),
-                            -param_fs_shadowmapTexelSize, param_fs_shadowmapTexelSize);
-                        highp float depth = p.z + depthCorrection;
-                        shadow += sampleShadowmap(vec3(p.xy + offset, depth), part);
-                    }
-                }
-
-                return shadow / 9.0;
-            }
-        )");
+    const QString shadowVertexCalculation = unindentShader(QStringLiteral(R"GLSL(
+            setShadowPosition(vec4(worldPos, 1.0));
+    )GLSL"));
 }
 
 AtlasMapRendererMap3DObjectsStage_OpenGL::AtlasMapRendererMap3DObjectsStage_OpenGL(AtlasMapRenderer_OpenGL* renderer)
@@ -173,35 +109,36 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
 
     if (!_program.id.isValid())
     {
-        const QString colorInOutDeclaration = QString(R"(
+        static const QString colorInOutDeclaration = unindentShader(QStringLiteral(R"GLSL(
             INPUT vec3 in_vs_normal;
             INPUT vec4 in_vs_color;
 
             PARAM_OUTPUT highp vec3 v2f_pointNormal;
             PARAM_OUTPUT highp vec4 v2f_pointColor;
-        )");
-        const QString colorCalculation = QString(R"(
+        )GLSL"));
+
+        static const QString colorCalculation = unindentShader(QStringLiteral(R"GLSL(
                 v2f_pointNormal = in_vs_normal;
                 vec3 color = in_vs_color.rgb;
                 float b = dot(color, vec3(0.2126, 0.7152, 0.0722)) / 0.2;
                 color = b > 1.0 ? color : (b > 0.0 ? color / b : vec3(0.2));
                 v2f_pointColor = vec4(clamp(color, 0.0, 1.0), in_vs_color.a);
-        )");
+        )GLSL"));
 
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", colorInOutDeclaration);
         vertexShader.replace("%ColorCalculation%", colorCalculation);
-        vertexShader.replace("%ShadowVertexDeclaration%", shadowVertexDeclaration);
+        vertexShader.replace("%ShadowVertexShader%", shadowVertexShader);
         vertexShader.replace("%ShadowVertexCalculation%", shadowVertexCalculation);
 
-        auto fragmentShader = QString(R"(
+        auto fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             PARAM_INPUT highp vec3 v2f_pointNormal;
             PARAM_INPUT highp vec4 v2f_pointColor;
-            
+
             uniform float param_fs_alpha;
             uniform vec3 param_fs_lightDirection;
+            uniform highp float param_fs_shadowmapTexelSize;
             %ShadowFragmentShader%
-            
             void main()
             {
                 vec3 n = normalize(v2f_pointNormal);
@@ -210,9 +147,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
                 float shadow = 0.0;
                 if (param_fs_shadowmapTexelSize < 1.0)
                 {
-                    shadow = inShadow(0.0, isLit);
-                    if (param_fs_alpha > 0.0 && param_fs_alpha < 1.0)
-                        shadow = max(shadow, inShadow(1.0, isLit) * param_fs_alpha);
+                    shadow = getSunShadow(isLit, param_fs_shadowmapTexelSize, param_fs_alpha);
                     float q = 1.0 - clamp(-param_fs_lightDirection.y, 0.0, 1.0);
                     q *= q;
                     shadow *= 1.0 - q;
@@ -222,7 +157,8 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeSimpleProgram()
                 vec3 color = v2f_pointColor.rgb * d;
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), param_fs_alpha);
             }
-        )");
+        )GLSL"));
+
         fragmentShader.replace("%ShadowFragmentShader%", shadowFragmentShader);
 
         auto preprocessedVertexShader = vertexShader;
@@ -355,7 +291,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
 
     if (!_colorProgram.id.isValid())
     {
-        const QString colorInOutDeclaration = QString(R"(
+        static const QString colorInOutDeclaration = unindentShader(QStringLiteral(R"GLSL(
             INPUT vec3 in_vs_normal;
             INPUT vec4 in_vs_color;
             INPUT vec4 in_vs_sizes;
@@ -365,8 +301,9 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
             PARAM_OUTPUT highp vec4 v2f_pointColor;
             PARAM_OUTPUT highp vec4 v2f_sizes;
             PARAM_OUTPUT highp float v2f_height;
-        )");
-        const QString colorCalculation = QString(R"(
+        )GLSL"));
+
+        static const QString colorCalculation = unindentShader(QStringLiteral(R"GLSL(
                 v2f_sizes.xy = in_vs_sizes.xy;
                 v2f_sizes.z = in_vs_sizes.z * tileFactor;
                 v2f_sizes.w = in_vs_sizes.w / param_vs_metersPerUnit;
@@ -377,27 +314,27 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 float b = dot(color, vec3(0.2126, 0.7152, 0.0722)) / 0.2;
                 color = b > 1.0 ? color : (b > 0.0 ? color / b : vec3(0.2));
                 v2f_pointColor = vec4(clamp(color, 0.0, 1.0), in_vs_color.a);
-        )");
+        )GLSL"));
 
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", colorInOutDeclaration);
         vertexShader.replace("%ColorCalculation%", colorCalculation);
-        vertexShader.replace("%ShadowVertexDeclaration%", shadowVertexDeclaration);
+        vertexShader.replace("%ShadowVertexShader%", shadowVertexShader);
         vertexShader.replace("%ShadowVertexCalculation%", shadowVertexCalculation);
 
-        auto fragmentShader = QString(R"(
+        auto fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             PARAM_INPUT highp vec3 v2f_pointPosition;
             PARAM_INPUT highp vec3 v2f_pointNormal;
             PARAM_INPUT highp vec4 v2f_pointColor;
             PARAM_INPUT highp vec4 v2f_sizes;
             PARAM_INPUT highp float v2f_height;
-            
+
             uniform float param_fs_alpha;
-            uniform float param_fs_fadeHeight;
+            uniform vec2 param_fs_fade; // Reveal height in meters (x) and opacity multiplier (y).
             uniform vec3 param_fs_cameraPosition;
             uniform vec3 param_fs_lightDirection;
+            uniform highp float param_fs_shadowmapTexelSize;
             %ShadowFragmentShader%
-            
             void main()
             {
                 vec3 v = normalize(param_fs_cameraPosition - v2f_pointPosition);
@@ -417,9 +354,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 float shadow = 0.0;
                 if (param_fs_shadowmapTexelSize < 1.0)
                 {
-                    shadow = inShadow(0.0, isLit);
-                    if (param_fs_alpha > 0.0 && param_fs_alpha < 1.0)
-                        shadow = max(shadow, inShadow(1.0, isLit) * param_fs_alpha);
+                    shadow = getSunShadow(isLit, param_fs_shadowmapTexelSize, param_fs_alpha);
                     float q = 1.0 - clamp(-param_fs_lightDirection.y, 0.0, 1.0);
                     q *= q;
                     shadow *= 1.0 - q;
@@ -430,10 +365,11 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
                 d /= 1.0 + exp(-v2f_height * 0.05) * 0.2;
                 d *= 1.0 + pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
                 vec3 color = mix(v2f_pointColor.rgb * d, vec3(1.0), mix(h, 0.0, shadow));
-                float alpha = param_fs_alpha * min(param_fs_fadeHeight / v2f_height, 1.0);
+                float alpha = param_fs_alpha * param_fs_fade.y * min(param_fs_fade.x / max(v2f_height, 0.001), 1.0);
                 FRAGMENT_COLOR_OUTPUT = vec4(clamp(color, 0.0, 1.0), alpha);
             }
-        )");
+        )GLSL"));
+
         fragmentShader.replace("%ShadowFragmentShader%", shadowFragmentShader);
 
         auto preprocessedVertexShader = vertexShader;
@@ -512,7 +448,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeColorProgram()
     ok = ok && lookup->lookupLocation(_colorProgram.vs.param.metersPerUnit, "param_vs_metersPerUnit", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.vs.param.zScaleFactor, "param_vs_zScaleFactor", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.alpha, "param_fs_alpha", GlslVariableType::Uniform);
-    ok = ok && lookup->lookupLocation(_colorProgram.fs.param.fadeHeight, "param_fs_fadeHeight", GlslVariableType::Uniform);
+    ok = ok && lookup->lookupLocation(_colorProgram.fs.param.fade, "param_fs_fade", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.cameraPosition, "param_fs_cameraPosition", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.lightDirection, "param_fs_lightDirection", GlslVariableType::Uniform);
     ok = ok && lookup->lookupLocation(_colorProgram.fs.param.shadowmap, "param_fs_shadowmap", GlslVariableType::Uniform);
@@ -574,14 +510,14 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initializeDepthProgram()
         auto vertexShader = vertexShaderBase;
         vertexShader.replace("%ColorInOutDeclaration%", "");
         vertexShader.replace("%ColorCalculation%", "");
-        vertexShader.replace("%ShadowVertexDeclaration%", "");
+        vertexShader.replace("%ShadowVertexShader%", "");
         vertexShader.replace("%ShadowVertexCalculation%", "");
 
-        const QString fragmentShader = R"(
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
             void main()
             {
             }
-        )";
+        )GLSL"));
 
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
@@ -697,6 +633,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::initialize()
     GL_CHECK_PRESENT(glUniform4f);
     GL_CHECK_PRESENT(glUniform2i);
     GL_CHECK_PRESENT(glUniform1f);
+    GL_CHECK_PRESENT(glUniform2f);
     GL_CHECK_PRESENT(glUniform1i);
     GL_CHECK_PRESENT(glDrawElements);
     GL_CHECK_PRESENT(glEnable);
@@ -763,9 +700,7 @@ bool AtlasMapRendererMap3DObjectsStage_OpenGL::spaceAlreadyOccupied(TileId tileI
 void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
     const std::shared_ptr<const IMapRendererResourcesCollection>& resourcesCollection,
     const int viewableDetalizationLevel,
-    bool& highDetalizationLevel,
-    const int64_t appearTime,
-    bool& shouldInvalidateFrame)
+    const int64_t appearTime)
 {
     const auto& internalState = getInternalState();
 
@@ -831,15 +766,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                         static_cast<ZoomLevel>(neededZoom));
                     if (meshInGPU)
                     {
-                        highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                        if (meshInGPU->creationTime > appearTime)
+                        if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                         {
                             bool exact = false;
                             if (spaceAlreadyOccupied(underscaledTileId, neededZoom, *oldTiles, *oldSpace, &exact)
                                 && !exact)
                                 meshInGPU->creationTime = appearTime;
-                            else
-                                shouldInvalidateFrame = true;
                         }
                         occupySpace(underscaledTileId, neededZoom, minZoomLevel, *actualTiles, *actualSpace);
                         resourcesInGPU.append(qMove(meshInGPU));
@@ -883,15 +815,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                 if (meshInGPU)
                 {
                     occupySpace(tileIdN, zoomLevel, minZoomLevel, presentTiles, occupiedSpace);
-                    highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                    if (meshInGPU->creationTime > appearTime)
+                    if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                     {
                         bool exact = false;
                         if (spaceAlreadyOccupied(
                             tileIdN, zoomLevel, *oldTiles, *oldSpace, &exact) && !exact)
                             meshInGPU->creationTime = appearTime;
-                        else
-                            shouldInvalidateFrame = true;
                     }
                     occupySpace(tileIdN, zoomLevel, minZoomLevel, *actualTiles, *actualSpace);
                     resourcesInGPU.append(qMove(meshInGPU));
@@ -928,15 +857,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                             {
                                 occupySpace(
                                     underscaledTileId, underscaledZoom, minZoomLevel, presentTiles, occupiedSpace);
-                                highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                                if (meshInGPU->creationTime > appearTime)
+                                if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                                 {
                                     bool exact = false;
                                     if (spaceAlreadyOccupied(
                                         underscaledTileId, underscaledZoom, *oldTiles, *oldSpace, &exact) && !exact)
                                         meshInGPU->creationTime = appearTime;
-                                    else
-                                        shouldInvalidateFrame = true;
                                 }
                                 occupySpace(
                                     underscaledTileId, underscaledZoom, minZoomLevel, *actualTiles, *actualSpace);
@@ -969,15 +895,12 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::getResourcesInGPU(
                         if (meshInGPU)
                         {
                             occupySpace(overscaledTileIdN, overscaleZoom, minZoomLevel, presentTiles, occupiedSpace);
-                            highDetalizationLevel = highDetalizationLevel || meshInGPU->isDenseObject;
-                            if (meshInGPU->creationTime > appearTime)
+                            if (meshInGPU->isDenseObject && meshInGPU->creationTime > appearTime)
                             {
                                 bool exact = false;
                                 if (spaceAlreadyOccupied(
                                     overscaledTileIdN, overscaleZoom, *oldTiles, *oldSpace, &exact) && !exact)
                                     meshInGPU->creationTime = appearTime;
-                                else
-                                    shouldInvalidateFrame = true;
                             }
                             occupySpace(overscaledTileIdN, overscaleZoom, minZoomLevel, *actualTiles, *actualSpace);
                             resourcesInGPU.append(qMove(meshInGPU));
@@ -1174,7 +1097,7 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderSimple(bool primaryOnly, Sh
 }
 
 void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
-    bool primaryOnly, int64_t currentTime, ShadowMode shadowMode)
+    bool primaryOnly, int64_t revealTime, ShadowMode shadowMode)
 {
     const auto gpuAPI = getGPUAPI();
     const auto& internalState = getInternalState();
@@ -1220,6 +1143,9 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
 
     gpuAPI->useVAO(_colorVao);
 
+    const float opacity = _tiltRevealProgressMs > 0
+        ? static_cast<float>(_tiltFadeProgressMs) / _tiltRevealProgressMs : 0.0f;
+
     for (const auto& resource : resourcesInGPU)
     {
         if (resource->indexBuffer && resource->indexBuffer->itemsCount > 0)
@@ -1263,9 +1189,14 @@ void AtlasMapRendererMap3DObjectsStage_OpenGL::renderColor(
                 reinterpret_cast<const GLvoid*>(offsetof(BuildingVertex, sizes)));
             GL_CHECK_RESULT;
 
-            const auto fadeHeight = qMin(10000.0, exp(10.0
-                * static_cast<double>(currentTime - resource->creationTime) / BUILDINGS_FADE_ANIMATION_PERIOD) - 1.0);
-            glUniform1f(*_colorProgram.fs.param.fadeHeight, static_cast<float>(fadeHeight));
+            auto fadeHeight = 10000.0;
+            const auto progressMs =
+                qMax(qMin(_tiltRevealProgressMs, revealTime - resource->creationTime), static_cast<int64_t>(0));
+            if (resource->isDenseObject && progressMs < BUILDINGS_FADE_ANIMATION_PERIOD)
+                fadeHeight = qMin(fadeHeight, std::expm1(10.0 * progressMs / BUILDINGS_FADE_ANIMATION_PERIOD));
+            glUniform2f(*_colorProgram.fs.param.fade,
+                static_cast<float>(fadeHeight),
+                resource->isDenseObject ? opacity : 1.0f);
             GL_CHECK_RESULT;
 
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount),
@@ -1282,6 +1213,30 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     bool ok = true;
     const bool forShadowmap = shadowMode == ShadowMode::Build;
 
+    // The color pass reuses the time sampled for this frame's shadow pass.
+    if (shadowMode != ShadowMode::Use)
+    {
+        const int64_t frameTime = QDateTime::currentMSecsSinceEpoch();
+        // Finish the time step in the old direction before reacting to a threshold crossing.
+        if (_frameTime != 0)
+        {
+            const auto elapsed = qBound<int64_t>(0, frameTime - _frameTime, BUILDINGS_FADE_ANIMATION_PERIOD);
+            _tiltFadeProgressMs = qBound<int64_t>(0, _tiltFadeProgressMs + (_showBuildings ? elapsed : -elapsed),
+                BUILDINGS_FADE_ANIMATION_PERIOD);
+        }
+
+        if (currentState.elevationAngle < BUILDINGS_APPEAR_ELEVATION_ANGLE)
+            _showBuildings = true;
+        else if (currentState.elevationAngle > BUILDINGS_DISAPPEAR_ELEVATION_ANGLE)
+            _showBuildings = false;
+
+        if (_frameTime == 0)
+            _tiltFadeProgressMs = _showBuildings ? BUILDINGS_FADE_ANIMATION_PERIOD : 0;
+        // Keep the reached reveal height through reversals. Start a fresh reveal after the building disappears.
+        _tiltRevealProgressMs = _tiltFadeProgressMs == 0 ? 0 : qMax(_tiltRevealProgressMs, _tiltFadeProgressMs);
+        _frameTime = frameTime;
+    }
+
     if (_init3DObjectsType != Init3DObjectsType::Complete)
     {
         const auto init3DObjectsType = _init3DObjectsType;
@@ -1295,6 +1250,14 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
         return StageResult::Wait;
     }
 
+    if (!forShadowmap && !_showBuildings && _tiltFadeProgressMs == 0)
+    {
+        resourcesInGPU.clear();
+        oldTiles->clear();
+        oldSpace->clear();
+        return StageResult::Success;
+    }
+
     const auto resourcesCollection = getResources().getCollectionSnapshot(MapRendererResourceType::Map3DObjects,
         std::static_pointer_cast<IMapDataProvider>(currentState.map3DObjectsProvider));
 
@@ -1303,21 +1266,16 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
 
     const float buildingsAlpha = renderer->get3DBuildingsAlpha();
     const int viewableDetalizationLevel = renderer->get3DBuildingsDetalization();
-    bool highDetalizationLevel = false;
-    bool shouldInvalidateFrame = false;
+    // Freeze tile reveals during fade-out, including when a tile is replaced at a different zoom.
+    const auto fadeOutMs = _tiltRevealProgressMs - _tiltFadeProgressMs;
+    const auto revealTime = _frameTime - fadeOutMs;
+    const auto appearTime = revealTime - BUILDINGS_FADE_ANIMATION_PERIOD;
 
     resourcesInGPU.clear();
 
-    const int64_t currentTime = QDateTime::currentMSecsSinceEpoch();
-
     actualTiles->clear();
     actualSpace->clear();
-    getResourcesInGPU(
-        resourcesCollection,
-        viewableDetalizationLevel,
-        highDetalizationLevel,
-        currentTime - BUILDINGS_FADE_ANIMATION_PERIOD,
-        shouldInvalidateFrame);
+    getResourcesInGPU(resourcesCollection, viewableDetalizationLevel, appearTime);
 
     if (actualTiles == &_firstTiles)
     {
@@ -1334,15 +1292,44 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
         oldSpace = &_secondSpace;
     }
 
-    if (resourcesInGPU.isEmpty())
+    bool highDetalizationLevel = false;
+    // The shadow map always uses the full geometry, including buildings hidden by tilt.
+    if (!forShadowmap)
     {
-        return StageResult::Success;
+        const bool tiltFading = _tiltFadeProgressMs != (_showBuildings ? BUILDINGS_FADE_ANIMATION_PERIOD : 0);
+        for (const auto& resource : constOf(resourcesInGPU))
+        {
+            if (!resource->isDenseObject)
+                continue;
+            highDetalizationLevel = true;
+            if ((tiltFading || resource->creationTime > appearTime)
+                && resource->indexBuffer && resource->indexBuffer->itemsCount > 0)
+            {
+                invalidateFrame();
+                break;
+            }
+        }
+
+        // Simple buildings switch at the threshold, even while detailed tiles are still fading.
+        if (!_showBuildings || _tiltFadeProgressMs == 0 || fadeOutMs > 0)
+        {
+            auto visibleEnd = resourcesInGPU.begin();
+            for (const auto& mesh : constOf(resourcesInGPU))
+            {
+                const bool visible = mesh->isDenseObject
+                    ? _tiltFadeProgressMs != 0 && mesh->creationTime < revealTime : _showBuildings;
+                if (visible)
+                    *visibleEnd++ = mesh;
+            }
+            resourcesInGPU.erase(visibleEnd, resourcesInGPU.end());
+        }
     }
 
-    if (shouldInvalidateFrame)
-        invalidateFrame();
+    if (resourcesInGPU.isEmpty())
+        return StageResult::Success;
 
-    const bool needsDepthPrepass = forShadowmap || (buildingsAlpha > 0.0 && buildingsAlpha < 1.0f);
+    const bool fadingOpacity = highDetalizationLevel && fadeOutMs > 0;
+    const bool needsDepthPrepass = forShadowmap || (buildingsAlpha > 0.0f && (buildingsAlpha < 1.0f || fadingOpacity));
 
     // Only draw where the stencil value is NOT 1 to make certain important symbols could be clearly seen through
     if (!forShadowmap)
@@ -1378,7 +1365,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(true, currentTime, shadowMode);
+        renderColor(true, revealTime, shadowMode);
     else if (!forShadowmap)
         renderSimple(true, shadowMode);
 
@@ -1409,7 +1396,7 @@ MapRendererStage::StageResult AtlasMapRendererMap3DObjectsStage_OpenGL::render(
     GL_CHECK_RESULT;
 
     if (!forShadowmap && highDetalizationLevel)
-        renderColor(false, currentTime, shadowMode);
+        renderColor(false, revealTime, shadowMode);
     else if (!forShadowmap)
         renderSimple(false, shadowMode);
 

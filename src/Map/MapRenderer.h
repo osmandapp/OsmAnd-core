@@ -2,6 +2,7 @@
 #define _OSMAND_CORE_MAP_RENDERER_H_
 
 #include "stdlib_common.h"
+#include <atomic>
 #include <functional>
 #include <map>
 
@@ -43,7 +44,7 @@ namespace OsmAnd
     class AtlasMapRendererSymbolsStageModel3D;
     struct MapRendererInternalState;
 
-    class MapRenderer : public IMapRenderer
+    class MapRenderer : public IMapRenderer, public std::enable_shared_from_this<MapRenderer>
     {
         Q_DISABLE_COPY_AND_MOVE(MapRenderer);
 
@@ -121,6 +122,7 @@ namespace OsmAnd
         QAtomicInt _resourcesGpuSyncRequestsCounter;
 
         // Symbols-related:
+        void detachFromArrowProviders();
         QMutex _subsectionUpdateLock;
         QSet<int> _subsectionsToUpdate;
         mutable QReadWriteLock _publishedMapSymbolsByOrderLock;
@@ -149,7 +151,7 @@ namespace OsmAnd
         // GPU worker related:
         Qt::HANDLE _gpuWorkerThreadId;
         std::unique_ptr<Concurrent::Thread> _gpuWorkerThread;
-        volatile bool _gpuWorkerThreadIsAlive;
+        std::atomic<bool> _gpuWorkerThreadIsAlive;
         QSemaphore _gpuWorkerThreadStarted;
         QMutex _gpuWorkerThreadWakeupMutex;
         QWaitCondition _gpuWorkerThreadWakeup;
@@ -161,6 +163,7 @@ namespace OsmAnd
         mutable QMutex _gpuWorkerThreadActiveMutex;
         void gpuWorkerThreadProcedure();
         void processGpuWorker();
+        void waitForGpuWorkerSync(int timeoutMs);
 
         // General:
         void invalidateFrame();

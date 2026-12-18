@@ -444,6 +444,205 @@ OSMAND_CORE_API QString OSMAND_CORE_CALL OsmAnd::ICU::transliterateToLatin(
 }
 
 
+// Official romanisation of the countries whose Cyrillic does not read the Russian way: Bulgarian
+// "Поща" is "Poshta", not "Poshcha". Same rules as OsmAnd-shared KRegionalTransliteration.
+namespace
+{
+    typedef bool (*ContextRule)(const QString& text, int i, QChar lower, QString& latin);
+
+    struct RegionalRules
+    {
+        QHash<QChar, QString> letters;
+        ContextRule context;
+    };
+
+    // Pairs "letter latin ...", where "-" means the letter is dropped
+    QHash<QChar, QString> parseLetters(const QString& pairs)
+    {
+        const auto items = pairs.split(QLatin1Char(' '), QString::SkipEmptyParts);
+        QHash<QChar, QString> letters;
+        for (int k = 0; k + 1 < items.size(); k += 2)
+            letters.insert(items[k][0], items[k + 1] == QLatin1String("-") ? QString() : items[k + 1]);
+        return letters;
+    }
+
+    inline bool isApostrophe(const QChar c)
+    {
+        return c == QLatin1Char('\'') || c == QChar(0x2019) || c == QChar(0x02BC);
+    }
+
+    inline bool isWordPart(const QChar c)
+    {
+        return c.isLetter() || isApostrophe(c);
+    }
+
+    inline bool isWordStart(const QString& text, const int i)
+    {
+        return i == 0 || !isWordPart(text[i - 1]);
+    }
+
+    inline bool isWordEnd(const QString& text, const int i)
+    {
+        return i + 1 == text.length() || !isWordPart(text[i + 1]);
+    }
+
+    inline bool isBetweenLetters(const QString& text, const int i)
+    {
+        return i > 0 && i + 1 < text.length() && text[i - 1].isLetter() && text[i + 1].isLetter();
+    }
+
+    bool noContext(const QString&, int, QChar, QString&)
+    {
+        return false;
+    }
+
+    bool bulgarianContext(const QString& text, const int i, const QChar lower, QString& latin)
+    {
+        // -ия at the end of a word is -ia: София is Sofia
+        if (lower == QChar(0x044F) && i > 0 && text[i - 1].toLower() == QChar(0x0438) && isWordEnd(text, i))
+        {
+            latin = QStringLiteral("a");
+            return true;
+        }
+        return false;
+    }
+
+    bool ukrainianContext(const QString& text, const int i, const QChar lower, QString& latin)
+    {
+        if (isApostrophe(lower))
+        {
+            if (!isBetweenLetters(text, i))
+                return false;
+            latin = QString();
+            return true;
+        }
+        // зг is zgh
+        if (lower == QChar(0x0433) && i > 0 && text[i - 1].toLower() == QChar(0x0437))
+        {
+            latin = QStringLiteral("gh");
+            return true;
+        }
+        if (!isWordStart(text, i))
+            return false;
+        switch (lower.unicode())
+        {
+            case 0x0454: latin = QStringLiteral("ye"); return true; // є
+            case 0x0457: latin = QStringLiteral("yi"); return true; // ї
+            case 0x0439: latin = QStringLiteral("y"); return true;  // й
+            case 0x044E: latin = QStringLiteral("yu"); return true; // ю
+            case 0x044F: latin = QStringLiteral("ya"); return true; // я
+            default: return false;
+        }
+    }
+
+    bool belarusianContext(const QString& text, const int i, const QChar lower, QString& latin)
+    {
+        if (isApostrophe(lower))
+        {
+            if (!isBetweenLetters(text, i))
+                return false;
+            latin = QString();
+            return true;
+        }
+        static const QString iotated = QStringLiteral("еёюя");
+        static const QString iotatedLatin = QStringLiteral("eoua");
+        static const QString beforeIotated = QStringLiteral("аеёіоуыэюяўь'’ʼ");
+        const int iotatedIndex = iotated.indexOf(lower);
+        if (iotatedIndex >= 0 && (isWordStart(text, i) || beforeIotated.contains(text[i - 1].toLower())))
+        {
+            latin = QLatin1Char('j') + iotatedLatin[iotatedIndex];
+            return true;
+        }
+        static const QString soft = QStringLiteral("злнсц");
+        static const QString softLatin = QStringLiteral("źĺńść");
+        const int softIndex = soft.indexOf(lower);
+        if (softIndex >= 0 && i + 1 < text.length() && text[i + 1].toLower() == QChar(0x044C))
+        {
+            latin = softLatin[softIndex];
+            return true;
+        }
+        return false;
+    }
+
+    // "Щ" is "Sht" in "Щастливо" and "SHT" in "ЩАСТЛИВО"
+    QString upperCase(const QString& latin, const QString& text, const int i)
+    {
+        if (latin.length() <= 1)
+            return latin.toUpper();
+        bool allCaps;
+        if (i + 1 < text.length() && text[i + 1].isLetter())
+            allCaps = text[i + 1].isUpper();
+        else
+            allCaps = i > 0 && text[i - 1].isUpper();
+        return allCaps ? latin.toUpper() : latin.left(1).toUpper() + latin.mid(1);
+    }
+
+    const RegionalRules* rulesForRegion(const QString& region)
+    {
+        static const QList<QPair<QString, RegionalRules>> countries = {
+            { QStringLiteral("bulgaria"), { parseLetters(QStringLiteral(
+                "а a б b в v г g д d е e ж zh з z и i й y к k л l м m н n о o п p р r с s т t "
+                "у u ф f х h ц ts ч ch ш sh щ sht ъ a ь y ю yu я ya")), bulgarianContext } },
+            { QStringLiteral("ukraine"), { parseLetters(QStringLiteral(
+                "а a б b в v г h ґ g д d е e є ie ж zh з z и y і i ї i й i к k л l м m н n о o "
+                "п p р r с s т t у u ф f х kh ц ts ч ch ш sh щ shch ь - ю iu я ia")), ukrainianContext } },
+            { QStringLiteral("belarus"), { parseLetters(QStringLiteral(
+                "а a б b в v г h ґ g д d е ie ё io ж ž з z і i й j к k л l м m н n о o п p р r "
+                "с s т t у u ў ŭ ф f х ch ц c ч č ш š ы y ь - э e ю iu я ia")), belarusianContext } },
+            { QStringLiteral("serbia"), { parseLetters(QStringLiteral(
+                "а a б b в v г g д d ђ đ е e ж ž з z и i ј j к k л l љ lj м m н n њ nj о o п p "
+                "р r с s т t ћ ć у u ф f х h ц c ч č џ dž ш š")), noContext } },
+            { QStringLiteral("macedonia"), { parseLetters(QStringLiteral(
+                "а a б b в v г g д d ѓ gj е e ж zh з z ѕ dz и i ј j к k л l љ lj м m н n њ nj "
+                "о o п p р r с s т t ќ kj у u ф f х h ц c ч ch џ dzh ш sh")), noContext } },
+        };
+        if (region.isEmpty())
+            return nullptr;
+        const int start = region.lastIndexOf(QLatin1Char('/')) + 1;
+        for (const auto& country : countries)
+        {
+            const int end = start + country.first.length();
+            if (region.midRef(start, country.first.length()).compare(country.first, Qt::CaseInsensitive) == 0 &&
+                (end == region.length() || region[end] == QLatin1Char('_') || region[end] == QLatin1Char('.')))
+            {
+                return &country.second;
+            }
+        }
+        return nullptr;
+    }
+}
+
+OSMAND_CORE_API QString OSMAND_CORE_CALL OsmAnd::ICU::transliterateToLatinForRegion(
+    const QString& input,
+    const QString& region)
+{
+    const auto rules = rulesForRegion(region);
+    if (!rules)
+        return transliterateToLatin(input);
+
+    QString output;
+    output.reserve(input.length() + 8);
+    QString latin;
+    for (int i = 0; i < input.length(); i++)
+    {
+        const auto c = input[i];
+        const auto lower = c.toLower();
+        if (!rules->context(input, i, lower, latin))
+        {
+            const auto citLetter = rules->letters.constFind(lower);
+            if (citLetter == rules->letters.cend())
+            {
+                output.append(c);
+                continue;
+            }
+            latin = *citLetter;
+        }
+        output.append(c == lower ? latin : upperCase(latin, input, i));
+    }
+    // letters the country rules do not have, and other scripts, as before
+    return transliterateToLatin(output);
+}
+
 OSMAND_CORE_API QVector<int> OSMAND_CORE_CALL OsmAnd::ICU::getTextWrapping(
     const QString& input,
     const int maxCharsPerLine,

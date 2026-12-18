@@ -37,62 +37,61 @@ bool OsmAnd::AtlasMapRendererSkyStage_OpenGL::initialize()
         _program.id = gpuAPI->linkProgram(0, nullptr, _program.binaryCache, _program.cacheFormat, true, &variablesMap);
     if (!_program.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec2 v2f_position;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mProjection;                                                                                 ""\n"
-            "uniform vec4 param_vs_planeSize;                                                                                   ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec4 v;                                                                                                        ""\n"
-            "    v.xy = in_vs_vertexPosition * param_vs_planeSize.xy;                                                           ""\n"
-            "    v.z = param_vs_planeSize.z;                                                                                    ""\n"
-            "    v.w = 1.0;                                                                                                     ""\n"
-            "                                                                                                                   ""\n"
-            "    v2f_position = in_vs_vertexPosition;                                                                           ""\n"
-            "    v = param_vs_mProjection * v;                                                                                  ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+
+            PARAM_OUTPUT vec2 v2f_position;
+
+            uniform mat4 param_vs_mProjection;
+            uniform vec4 param_vs_planeSize;
+            uniform vec4 param_vs_resultScale;
+
+            void main()
+            {
+                vec4 v;
+                v.xy = in_vs_vertexPosition * param_vs_planeSize.xy;
+                v.z = param_vs_planeSize.z;
+                v.w = 1.0;
+
+                v2f_position = in_vs_vertexPosition;
+                v = param_vs_mProjection * v;
+                gl_Position = v * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec2 v2f_position;                                                                                     ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform vec4 param_fs_skySize;                                                                                     ""\n"
-            "uniform vec4 param_fs_skyColor;                                                                                    ""\n"
-            "uniform lowp vec4 param_fs_fogColor;                                                                               ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    lowp vec4 color;                                                                                               ""\n"
-            "    float minR = param_fs_skySize.y + param_fs_skySize.z;                                                          ""\n"
-            "    float midR = param_fs_skySize.y + param_fs_skySize.w;                                                          ""\n"
-            "    float maxR = midR * midR / minR;                                                                               ""\n"
-            "    float shift = v2f_position.y + param_fs_skySize.z;                                                             ""\n"
-            "    float radius = shift > 0.0 ? mix(midR, minR, shift / minR) : mix(midR, maxR, -shift / maxR) ;                  ""\n"
-            "    vec2 position = vec2(v2f_position.x * param_fs_skySize.x, v2f_position.y + radius - param_fs_skySize.y);       ""\n"
-            "    float altitude = length(position) - radius;                                                                    ""\n"
-            "    bool sky = altitude > 0.0;                                                                                     ""\n"
-            "    altitude = (sky ? altitude : 0.0) * param_fs_skyColor.w / 10.0;                                                ""\n"
-            "    float low = 1.0 / pow(1.1 + altitude, 4.0);                                                                    ""\n"
-            "    float high = 1.0 - low;                                                                                        ""\n"
-            "    color.r = (0.7647059 * low + high * exp(1.0 - altitude / 3.0) * 0.3101728) * param_fs_skyColor.r;              ""\n"
-            "    color.g = (0.8039216 * low + high * exp(1.0 - altitude / 5.0) * 0.3390262) * param_fs_skyColor.g;              ""\n"
-            "    color.b = (0.9019608 * low + high * exp(1.0 - altitude / 12.0) * 0.3678794) * param_fs_skyColor.b;             ""\n"
-            "    color.a = 1.0;                                                                                                 ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = sky ? color : param_fs_fogColor;                                                       ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec2 v2f_position;
+
+            uniform vec4 param_fs_skySize;
+            uniform vec4 param_fs_skyColor;
+            uniform lowp vec4 param_fs_fogColor;
+
+            void main()
+            {
+                lowp vec4 color;
+                float minR = param_fs_skySize.y + param_fs_skySize.z;
+                float midR = param_fs_skySize.y + param_fs_skySize.w;
+                float maxR = midR * midR / minR;
+                float shift = v2f_position.y + param_fs_skySize.z;
+                float radius = shift > 0.0 ? mix(midR, minR, shift / minR) : mix(midR, maxR, -shift / maxR);
+                vec2 position = vec2(v2f_position.x * param_fs_skySize.x, v2f_position.y + radius - param_fs_skySize.y);
+                float altitude = length(position) - radius;
+                bool sky = altitude > 0.0;
+                altitude = (sky ? altitude : 0.0) * param_fs_skyColor.w / 10.0;
+                float low = 1.0 / pow(1.1 + altitude, 4.0);
+                float high = 1.0 - low;
+                color.r = (0.7647059 * low + high * exp(1.0 - altitude / 3.0) * 0.3101728) * param_fs_skyColor.r;
+                color.g = (0.8039216 * low + high * exp(1.0 - altitude / 5.0) * 0.3390262) * param_fs_skyColor.g;
+                color.b = (0.9019608 * low + high * exp(1.0 - altitude / 12.0) * 0.3678794) * param_fs_skyColor.b;
+                color.a = 1.0;
+                FRAGMENT_COLOR_OUTPUT = sky ? color : param_fs_fogColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         QString preprocessedFragmentShader_UnrolledPerLayerProcessingCode;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);

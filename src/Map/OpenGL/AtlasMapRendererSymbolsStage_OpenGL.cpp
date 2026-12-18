@@ -403,98 +403,81 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeBillboardRaster()
     }
     if (!_billboardRasterProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT vec2 in_vs_vertexTexCoords;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec2 v2f_texCoords;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform mat4 param_vs_mOrthographicProjection;                                                                     ""\n"
-            "uniform mat2 param_vs_mRotate;                                                                                     ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform vec4 param_vs_viewport; // x, y, width, height                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-symbol data
-            "uniform vec4 param_vs_positionInWorld;                                                                             ""\n"
-            "uniform ivec2 param_vs_symbolSize;                                                                                 ""\n"
-            "uniform ivec2 param_vs_onScreenOffset;                                                                             ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            // Project position of symbol from world coordinate system to clipping space and to normalized device coordinates ([-1 .. 1])
-            "    vec4 symbolInClipping = param_vs_mPerspectiveProjectionView * param_vs_positionInWorld;                        ""\n"
-            "    vec3 symbolInNDC = symbolInClipping.xyz / symbolInClipping.w;                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Using viewport size, get real screen coordinates and correct depth to be [0 .. 1]
-            "    vec3 symbolOnScreen;                                                                                           ""\n"
-            "    symbolOnScreen.xy = symbolInNDC.xy * 0.5 + 0.5;                                                                ""\n"
-            "    symbolOnScreen.x = symbolOnScreen.x * param_vs_viewport.z + param_vs_viewport.x;                               ""\n"
-            "    symbolOnScreen.y = symbolOnScreen.y * param_vs_viewport.w + param_vs_viewport.y;                               ""\n"
-            "    symbolOnScreen.z = (1.0 + symbolOnScreen.z) * 0.5;                                                             ""\n"
-            "                                                                                                                   ""\n"
-            // Add on-screen offset
-            "    symbolOnScreen.xy += vec2(param_vs_onScreenOffset);                                                            ""\n"
-            "                                                                                                                   ""\n"
-            // symbolOnScreen.xy now contains correct coordinates in viewport,
-            // which can be used in orthographic projection (if it was configured to match viewport).
-            //
-            // To provide pixel-perfect rendering of billboard raster symbols:
-            // symbolOnScreen.(x|y) has to be rounded and +0.5 in case param_vs_symbolSize.(x|y) is even
-            // symbolOnScreen.(x|y) has to be rounded in case param_vs_symbolSize.(x|y) is odd
-            // DISABLED PIXEL-PERFECT
-            //"    symbolOnScreen = floor(symbolOnScreen);                                                                        ""\n"
-            //"    symbolOnScreen.x += float(1 - param_vs_symbolSize.x & 1) * 0.5;                                                ""\n"
-            //"    symbolOnScreen.y += float(1 - param_vs_symbolSize.y & 1) * 0.5;                                                ""\n"
-            "                                                                                                                   ""\n"
-            // So it's possible to calculate current vertex location:
-            // Initially, get location of current vertex in screen coordinates
-            "    vec2 vertexOnScreen = in_vs_vertexPosition * vec2(param_vs_symbolSize);                                        ""\n"
-            "    bool rotate = param_vs_mRotate[0][0] != 0.0 || param_vs_mRotate[0][1] != 0.0;                                  ""\n"
-            "    vertexOnScreen.y += rotate ? float(param_vs_symbolSize.y) / 2.0 : 0.0;                                         ""\n"
-            "    vertexOnScreen = rotate ? param_vs_mRotate * vertexOnScreen : vertexOnScreen;                                  ""\n"
-            "    vertexOnScreen += symbolOnScreen.xy;                                                                           ""\n"
-            "                                                                                                                   ""\n"
-            // To provide pixel-perfect result, vertexOnScreen needs to be rounded
-            // DISABLED PIXEL-PERFECT
-            //"    vertexOnScreen = floor(vertexOnScreen + vec2(0.5, 0.5));                                                       ""\n"
-            "                                                                                                                   ""\n"
-            // There's no need to perform unprojection into orthographic world space, just multiply these coordinates by
-            // orthographic projection matrix (View and Model being identity), yet use Z from perspective NDC
-            "    vec4 vertex;                                                                                                   ""\n"
-            "    vertex.xy = vertexOnScreen.xy;                                                                                 ""\n"
-            "    vertex.z = 0.0;                                                                                                ""\n"
-            "    vertex.w = 1.0;                                                                                                ""\n"
-            "    vertex = param_vs_mOrthographicProjection * vertex;                                                            ""\n"
-            "    vertex.z = symbolInNDC.z * vertex.w;                                                                           ""\n"
-            "    gl_Position = vertex * param_vs_resultScale;                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Texture coordinates are simply forwarded from input
-            "    v2f_texCoords = in_vs_vertexTexCoords;                                                                         ""\n"
-            "}                                                                                                                  ""\n");
+        // Pixel snapping is disabled. Even symbol dimensions need a half-pixel offset.
+        // symbolOnScreen = floor(symbolOnScreen);
+        // symbolOnScreen.x += float(1 - param_vs_symbolSize.x & 1) * 0.5;
+        // symbolOnScreen.y += float(1 - param_vs_symbolSize.y & 1) * 0.5;
+        // After positioning the vertex on screen
+        // vertexOnScreen = floor(vertexOnScreen + vec2(0.5, 0.5));
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+            INPUT vec2 in_vs_vertexTexCoords;
+
+            PARAM_OUTPUT vec2 v2f_texCoords;
+
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform mat4 param_vs_mOrthographicProjection;
+            uniform mat2 param_vs_mRotate;
+            uniform vec4 param_vs_resultScale;
+            uniform vec4 param_vs_viewport; // x, y, width, height
+
+            uniform vec4 param_vs_positionInWorld;
+            uniform ivec2 param_vs_symbolSize;
+            uniform ivec2 param_vs_onScreenOffset;
+
+            void main()
+            {
+                // Project the symbol from world space to normalized device coordinates.
+                vec4 symbolInClipping = param_vs_mPerspectiveProjectionView * param_vs_positionInWorld;
+                vec3 symbolInNDC = symbolInClipping.xyz / symbolInClipping.w;
+
+                // Convert to viewport coordinates and map depth to [0, 1].
+                vec3 symbolOnScreen;
+                symbolOnScreen.xy = symbolInNDC.xy * 0.5 + 0.5;
+                symbolOnScreen.x = symbolOnScreen.x * param_vs_viewport.z + param_vs_viewport.x;
+                symbolOnScreen.y = symbolOnScreen.y * param_vs_viewport.w + param_vs_viewport.y;
+                symbolOnScreen.z = (1.0 + symbolOnScreen.z) * 0.5;
+
+                symbolOnScreen.xy += vec2(param_vs_onScreenOffset);
+
+                vec2 vertexOnScreen = in_vs_vertexPosition * vec2(param_vs_symbolSize);
+                bool rotate = param_vs_mRotate[0][0] != 0.0 || param_vs_mRotate[0][1] != 0.0;
+                vertexOnScreen.y += rotate ? float(param_vs_symbolSize.y) / 2.0 : 0.0;
+                vertexOnScreen = rotate ? param_vs_mRotate * vertexOnScreen : vertexOnScreen;
+                vertexOnScreen += symbolOnScreen.xy;
+
+                // Use orthographic projection for screen coordinates and retain perspective depth.
+                vec4 vertex;
+                vertex.xy = vertexOnScreen.xy;
+                vertex.z = 0.0;
+                vertex.w = 1.0;
+                vertex = param_vs_mOrthographicProjection * vertex;
+                vertex.z = symbolInNDC.z * vertex.w;
+                gl_Position = vertex * param_vs_resultScale;
+
+                v2f_texCoords = in_vs_vertexTexCoords;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         preprocessedVertexShader.replace("%TileSize3D%", QString::number(AtlasMapRenderer::TileSize3D));
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec2 v2f_texCoords;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            // Parameters: per-symbol data
-            "uniform lowp sampler2D param_fs_sampler;                                                                           ""\n"
-            "uniform lowp vec4 param_fs_modulationColor;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(                                                                     ""\n"
-            "        param_fs_sampler,                                                                                          ""\n"
-            "        v2f_texCoords) * param_fs_modulationColor;                                                                 ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec2 v2f_texCoords;
+
+            uniform lowp sampler2D param_fs_sampler;
+            uniform lowp vec4 param_fs_modulationColor;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(
+                    param_fs_sampler,
+                    v2f_texCoords) * param_fs_modulationColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
@@ -1045,98 +1028,86 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeOnPath2DProgram(cons
     }
     if (!_onPath2dProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT float in_vs_glyphIndex;                                                                                      ""\n"
-            "INPUT vec2 in_vs_vertexTexCoords;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec2 v2f_texCoords;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mOrthographicProjection;                                                                     ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-symbol data
-            "uniform float param_vs_glyphHeight;                                                                                ""\n"
-            "uniform float param_vs_distanceFromCamera;                                                                         ""\n"
-            "uniform vec2 param_vs_currentOffset;                                                                               ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-glyph data
-            "struct Glyph                                                                                                       ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 anchorPoint;                                                                                              ""\n"
-            "    float width;                                                                                                   ""\n"
-            "    float angle;                                                                                                   ""\n"
-            "    float widthOfPreviousN;                                                                                        ""\n"
-            "    float widthN;                                                                                                  ""\n"
-            "};                                                                                                                 ""\n"
-            "uniform Glyph param_vs_glyphs[%MaxGlyphsPerDrawCall%];                                                             ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    Glyph glyph = param_vs_glyphs[int(in_vs_glyphIndex)];                                                          ""\n"
-            "    vec2 anchorPoint = glyph.anchorPoint + param_vs_currentOffset;                                                 ""\n"
-            "    float cos_a = cos(glyph.angle);                                                                                ""\n"
-            "    float sin_a = sin(glyph.angle);                                                                                ""\n"
-            "                                                                                                                   ""\n"
-            // Pixel-perfect rendering is available when angle is 0, 90, 180 or 270 degrees, what will produce
-            // cos_a 0, 1 or -1
-            //"    if (abs(cos_a - int(cos_a)) < 0.0001)                                                                          ""\n"
-            //"    {                                                                                                              ""\n"
-            //"        anchorPoint.x = floor(anchorPoint.x) + mod(glyph.width, 2.0) * 0.5;                                        ""\n"
-            //"        anchorPoint.y = floor(anchorPoint.y) + mod(param_vs_glyphHeight, 2.0) * 0.5;                               ""\n"
-            //"    }                                                                                                              ""\n"
-            "                                                                                                                   ""\n"
-            // Get on-screen glyph point offset
-            "    vec2 glyphPoint;                                                                                               ""\n"
-            "    glyphPoint.x = in_vs_vertexPosition.x * glyph.width;                                                           ""\n"
-            "    glyphPoint.y = in_vs_vertexPosition.y * param_vs_glyphHeight;                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Get on-screen vertex coordinates
-            "    vec4 vertexOnScreen;                                                                                           ""\n"
-            "    vertexOnScreen.x = anchorPoint.x + (glyphPoint.x*cos_a - glyphPoint.y*sin_a);                                  ""\n"
-            "    vertexOnScreen.y = anchorPoint.y + (glyphPoint.x*sin_a + glyphPoint.y*cos_a);                                  ""\n"
-            "    vertexOnScreen.z = -param_vs_distanceFromCamera;                                                               ""\n"
-            "    vertexOnScreen.w = 1.0;                                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            // Pixel-perfect rendering is available when angle is 0, 90, 180 or 270 degrees, what will produce
-            // cos_a 0, 1 or -1
-            //"    if (abs(cos_a - int(cos_a)) < 0.0001)                                                                          ""\n"
-            //"    {                                                                                                              ""\n"
-            //"        vertexOnScreen.x = floor(vertexOnScreen.x + 0.5);                                                          ""\n"
-            //"        vertexOnScreen.y = floor(vertexOnScreen.y + 0.5);                                                          ""\n"
-            //"    }                                                                                                              ""\n"
-            "                                                                                                                   ""\n"
-            // Project vertex
-            "    vertexOnScreen = param_vs_mOrthographicProjection * vertexOnScreen;                                            ""\n"
-            "    gl_Position = vertexOnScreen * param_vs_resultScale;                                                           ""\n"
-            "                                                                                                                   ""\n"
-            // Prepare texture coordinates
-            "    v2f_texCoords.s = glyph.widthOfPreviousN + in_vs_vertexTexCoords.s*glyph.widthN;                               ""\n"
-            "    v2f_texCoords.t = in_vs_vertexTexCoords.t; // Height is compatible as-is                                       ""\n"
-            "}                                                                                                                  ""\n");
+        // Pixel snapping is disabled for axis-aligned glyphs. Round the anchor before projection
+        // and the vertex after applying the glyph offset.
+        // if (abs(cos_a - int(cos_a)) < 0.0001)
+        // {
+        //     anchorPoint.x = floor(anchorPoint.x) + mod(glyph.width, 2.0) * 0.5;
+        //     anchorPoint.y = floor(anchorPoint.y) + mod(param_vs_glyphHeight, 2.0) * 0.5;
+        // }
+        // if (abs(cos_a - int(cos_a)) < 0.0001)
+        // {
+        //     vertexOnScreen.x = floor(vertexOnScreen.x + 0.5);
+        //     vertexOnScreen.y = floor(vertexOnScreen.y + 0.5);
+        // }
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+            INPUT float in_vs_glyphIndex;
+            INPUT vec2 in_vs_vertexTexCoords;
+
+            PARAM_OUTPUT vec2 v2f_texCoords;
+
+            uniform mat4 param_vs_mOrthographicProjection;
+            uniform vec4 param_vs_resultScale;
+
+            uniform float param_vs_glyphHeight;
+            uniform float param_vs_distanceFromCamera;
+            uniform vec2 param_vs_currentOffset;
+
+            struct Glyph
+            {
+                vec2 anchorPoint;
+                float width;
+                float angle;
+                float widthOfPreviousN;
+                float widthN;
+            };
+            uniform Glyph param_vs_glyphs[%MaxGlyphsPerDrawCall%];
+
+            void main()
+            {
+                Glyph glyph = param_vs_glyphs[int(in_vs_glyphIndex)];
+                vec2 anchorPoint = glyph.anchorPoint + param_vs_currentOffset;
+                float cos_a = cos(glyph.angle);
+                float sin_a = sin(glyph.angle);
+
+                vec2 glyphPoint;
+                glyphPoint.x = in_vs_vertexPosition.x * glyph.width;
+                glyphPoint.y = in_vs_vertexPosition.y * param_vs_glyphHeight;
+
+                vec4 vertexOnScreen;
+                vertexOnScreen.x = anchorPoint.x + (glyphPoint.x * cos_a - glyphPoint.y * sin_a);
+                vertexOnScreen.y = anchorPoint.y + (glyphPoint.x * sin_a + glyphPoint.y * cos_a);
+                vertexOnScreen.z = -param_vs_distanceFromCamera;
+                vertexOnScreen.w = 1.0;
+
+                vertexOnScreen = param_vs_mOrthographicProjection * vertexOnScreen;
+                gl_Position = vertexOnScreen * param_vs_resultScale;
+
+                v2f_texCoords.s = glyph.widthOfPreviousN + in_vs_vertexTexCoords.s * glyph.widthN;
+                v2f_texCoords.t = in_vs_vertexTexCoords.t; // Height is compatible as-is
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         preprocessedVertexShader.replace("%MaxGlyphsPerDrawCall%", QString::number(maxGlyphsPerDrawCall));
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec2 v2f_texCoords;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            // Parameters: per-symbol data
-            "uniform lowp sampler2D param_fs_sampler;                                                                           ""\n"
-            "uniform lowp vec4 param_fs_modulationColor;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(                                                                     ""\n"
-            "        param_fs_sampler,                                                                                          ""\n"
-            "        v2f_texCoords) * param_fs_modulationColor;                                                                 ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec2 v2f_texCoords;
+
+            uniform lowp sampler2D param_fs_sampler;
+            uniform lowp vec4 param_fs_modulationColor;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(
+                    param_fs_sampler,
+                    v2f_texCoords) * param_fs_modulationColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
@@ -1416,99 +1387,93 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeOnPath3DProgram(cons
     }
     if (!_onPath3dProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT float in_vs_glyphIndex;                                                                                      ""\n"
-            "INPUT vec2 in_vs_vertexTexCoords;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec2 v2f_texCoords;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-symbol data
-            "uniform float param_vs_glyphHeight;                                                                                ""\n"
-            "uniform float param_vs_zDistanceFromCamera;                                                                        ""\n"
-            "uniform vec2 param_vs_currentOffset;                                                                               ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-glyph data
-            "struct Glyph                                                                                                       ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec3 anchorPoint;                                                                                              ""\n"
-            "    vec4 angle;                                                                                                    ""\n"
-            "    float width;                                                                                                   ""\n"
-            "    float widthOfPreviousN;                                                                                        ""\n"
-            "    float widthN;                                                                                                  ""\n"
-            "};                                                                                                                 ""\n"
-            "uniform Glyph param_vs_glyphs[%MaxGlyphsPerDrawCall%];                                                             ""\n"
-            "                                                                                                                   ""\n"
-            "vec3 rotateY(vec3 p, float angle)                                                                                  ""\n"
-            "{                                                                                                                  ""\n"
-            "    float sn = sin(angle);                                                                                         ""\n"
-            "    float cs = cos(angle);                                                                                         ""\n"
-            "    float x = p.x * cs - p.z * sn;                                                                                 ""\n"
-            "    float z = p.x * sn + p.z * cs;                                                                                 ""\n"
-            "    return vec3(x, p.y, z);                                                                                        ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "vec3 rotateXZ(vec3 p, float angle, vec2 u)                                                                         ""\n"
-            "{                                                                                                                  ""\n"
-            "    float sn = sin(angle);                                                                                         ""\n"
-            "    float cs = cos(angle);                                                                                         ""\n"
-            "    float csr = 1.0 - cs;                                                                                          ""\n"
-            "    float x = p.x * (cs + u.x * u.x * csr) - p.y * u.y * sn + p.z * u.x * u.y * csr;                               ""\n"
-            "    float y = p.x * u.y * sn + p.y * cs - p.z * u.x * sn;                                                          ""\n"
-            "    float z = p.x * u.x * u.y * csr + p.y * u.x * sn + p.z * (cs + u.y * u.y * csr);                               ""\n"
-            "    return vec3(x, y, z);                                                                                          ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    Glyph glyph = param_vs_glyphs[int(in_vs_glyphIndex)];                                                          ""\n"
-            "                                                                                                                   ""\n"
-            // Get on-screen vertex coordinates
-            "    vec3 p;                                                                                                        ""\n"
-            "    p.x = in_vs_vertexPosition.x * glyph.width;                                                                    ""\n"
-            "    p.y = 0.0;                                                                                                     ""\n"
-            "    p.z = in_vs_vertexPosition.y * param_vs_glyphHeight;                                                           ""\n"
-            "    p = rotateY(p, glyph.angle.y);                                                                                 ""\n"
-            "    p = rotateXZ(p, glyph.angle.x, glyph.angle.zw);                                                                ""\n"
-            "    vec4 v;                                                                                                        ""\n"
-            "    v.x = glyph.anchorPoint.x + p.x - param_vs_currentOffset.x;                                                    ""\n"
-            "    v.y = glyph.anchorPoint.y + p.y;                                                                               ""\n"
-            "    v.z = glyph.anchorPoint.z + p.z - param_vs_currentOffset.y;                                                    ""\n"
-            "    v.w = 1.0;                                                                                                     ""\n"
-            "    v = param_vs_mPerspectiveProjectionView * v;                                                                   ""\n"
-            "    v.z = param_vs_zDistanceFromCamera;                                                                            ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            // Prepare texture coordinates
-            "    v2f_texCoords.s = glyph.widthOfPreviousN + in_vs_vertexTexCoords.s*glyph.widthN;                               ""\n"
-            "    v2f_texCoords.t = in_vs_vertexTexCoords.t; // Height is compatible as-is                                       ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+            INPUT float in_vs_glyphIndex;
+            INPUT vec2 in_vs_vertexTexCoords;
+
+            PARAM_OUTPUT vec2 v2f_texCoords;
+
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform vec4 param_vs_resultScale;
+
+            uniform float param_vs_glyphHeight;
+            uniform float param_vs_zDistanceFromCamera;
+            uniform vec2 param_vs_currentOffset;
+
+            struct Glyph
+            {
+                vec3 anchorPoint;
+                vec4 angle;
+                float width;
+                float widthOfPreviousN;
+                float widthN;
+            };
+            uniform Glyph param_vs_glyphs[%MaxGlyphsPerDrawCall%];
+
+            vec3 rotateY(vec3 p, float angle)
+            {
+                float sn = sin(angle);
+                float cs = cos(angle);
+                float x = p.x * cs - p.z * sn;
+                float z = p.x * sn + p.z * cs;
+                return vec3(x, p.y, z);
+            }
+
+            vec3 rotateXZ(vec3 p, float angle, vec2 u)
+            {
+                float sn = sin(angle);
+                float cs = cos(angle);
+                float csr = 1.0 - cs;
+                float x = p.x * (cs + u.x * u.x * csr) - p.y * u.y * sn + p.z * u.x * u.y * csr;
+                float y = p.x * u.y * sn + p.y * cs - p.z * u.x * sn;
+                float z = p.x * u.x * u.y * csr + p.y * u.x * sn + p.z * (cs + u.y * u.y * csr);
+                return vec3(x, y, z);
+            }
+
+            void main()
+            {
+                Glyph glyph = param_vs_glyphs[int(in_vs_glyphIndex)];
+
+                vec3 p;
+                p.x = in_vs_vertexPosition.x * glyph.width;
+                p.y = 0.0;
+                p.z = in_vs_vertexPosition.y * param_vs_glyphHeight;
+                p = rotateY(p, glyph.angle.y);
+                p = rotateXZ(p, glyph.angle.x, glyph.angle.zw);
+                vec4 v;
+                v.x = glyph.anchorPoint.x + p.x - param_vs_currentOffset.x;
+                v.y = glyph.anchorPoint.y + p.y;
+                v.z = glyph.anchorPoint.z + p.z - param_vs_currentOffset.y;
+                v.w = 1.0;
+                v = param_vs_mPerspectiveProjectionView * v;
+                v.z = param_vs_zDistanceFromCamera;
+                gl_Position = v * param_vs_resultScale;
+
+                v2f_texCoords.s = glyph.widthOfPreviousN + in_vs_vertexTexCoords.s * glyph.widthN;
+                v2f_texCoords.t = in_vs_vertexTexCoords.t; // Height is compatible as-is
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         preprocessedVertexShader.replace("%MaxGlyphsPerDrawCall%", QString::number(maxGlyphsPerDrawCall));
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec2 v2f_texCoords;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            // Parameters: per-symbol data
-            "uniform lowp sampler2D param_fs_sampler;                                                                           ""\n"
-            "uniform lowp vec4 param_fs_modulationColor;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(                                                                     ""\n"
-            "        param_fs_sampler,                                                                                          ""\n"
-            "        v2f_texCoords) * param_fs_modulationColor;                                                                 ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec2 v2f_texCoords;
+
+            uniform lowp sampler2D param_fs_sampler;
+            uniform lowp vec4 param_fs_modulationColor;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(
+                    param_fs_sampler,
+                    v2f_texCoords) * param_fs_modulationColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
@@ -2096,57 +2061,52 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeOnSurfaceRaster()
     }
     if (!_onSurfaceRasterProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec2 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT vec2 in_vs_vertexTexCoords;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec2 v2f_texCoords;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: per-symbol data
-            "uniform float param_vs_direction;                                                                                  ""\n"
-            "uniform vec2 param_vs_symbolSize;                                                                                  ""\n"
-            "uniform mat4 param_vs_mPlacement;                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            // Get vertex coordinates in world
-            "    vec2 p = in_vs_vertexPosition * param_vs_symbolSize;                                                           ""\n"
-            "    float cos_a = cos(param_vs_direction);                                                                         ""\n"
-            "    float sin_a = sin(param_vs_direction);                                                                         ""\n"
-            "    p = vec2(p.x * cos_a - p.y * sin_a, p.x * sin_a + p.y * cos_a);                                                ""\n"
-            "    vec4 v = vec4(p.x, 0.0, p.y, 1.0);                                                                             ""\n"
-            "    v = param_vs_mPlacement * v;                                                                                   ""\n"
-            "    v = param_vs_mPerspectiveProjectionView * v;                                                                   ""\n"
-            "    gl_Position = v * param_vs_resultScale;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            // Prepare texture coordinates
-            "    v2f_texCoords = in_vs_vertexTexCoords;                                                                         ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec2 in_vs_vertexPosition;
+            INPUT vec2 in_vs_vertexTexCoords;
+
+            PARAM_OUTPUT vec2 v2f_texCoords;
+
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform vec4 param_vs_resultScale;
+
+            uniform float param_vs_direction;
+            uniform vec2 param_vs_symbolSize;
+            uniform mat4 param_vs_mPlacement;
+
+            void main()
+            {
+                vec2 p = in_vs_vertexPosition * param_vs_symbolSize;
+                float cos_a = cos(param_vs_direction);
+                float sin_a = sin(param_vs_direction);
+                p = vec2(p.x * cos_a - p.y * sin_a, p.x * sin_a + p.y * cos_a);
+                vec4 v = vec4(p.x, 0.0, p.y, 1.0);
+                v = param_vs_mPlacement * v;
+                v = param_vs_mPerspectiveProjectionView * v;
+                gl_Position = v * param_vs_resultScale;
+
+                v2f_texCoords = in_vs_vertexTexCoords;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec2 v2f_texCoords;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            // Parameters: per-symbol data
-            "uniform lowp sampler2D param_fs_sampler;                                                                           ""\n"
-            "uniform lowp vec4 param_fs_modulationColor;                                                                        ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(                                                                     ""\n"
-            "        param_fs_sampler,                                                                                          ""\n"
-            "        v2f_texCoords) * param_fs_modulationColor;                                                                 ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec2 v2f_texCoords;
+
+            uniform lowp sampler2D param_fs_sampler;
+            uniform lowp vec4 param_fs_modulationColor;
+
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = SAMPLE_TEXTURE_2D(
+                    param_fs_sampler,
+                    v2f_texCoords) * param_fs_modulationColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
@@ -2536,147 +2496,114 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeOnSurfaceVector()
     }
     if (!_onSurfaceVectorProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT vec4 in_vs_vertexPosition;                                                                                   ""\n"
-            "INPUT vec4 in_vs_vertexColor;                                                                                      ""\n"
-            "                                                                                                                   ""\n"
-            // Output data to next shader stages
-            "PARAM_OUTPUT vec4 v2f_color;                                                                                       ""\n"
-            "PARAM_OUTPUT float v2f_distance;                                                                                   ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform vec4 param_vs_elevation_scale;                                                                             ""\n"
-            "uniform mat4 param_vs_mPerspectiveProjectionView;                                                                  ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "uniform mat3 param_vs_mModel;                                                                                      ""\n"
-            "uniform mat3 param_vs_mGlobeRotation;                                                                              ""\n"
-            "uniform vec4 param_vs_offsetsAndMode;                                                                              ""\n"
-            "uniform vec3 param_vs_globeTileTL;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileTR;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileBL;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileBR;                                                                                 ""\n"
-            "uniform vec3 param_vs_globeTileTLnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileTRnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileBLnv;                                                                               ""\n"
-            "uniform vec3 param_vs_globeTileBRnv;                                                                               ""\n"
-            "uniform lowp vec4 param_vs_modulationColor;                                                                        ""\n"
-            "uniform vec2 param_vs_tileId;                                                                                      ""\n"
-            "uniform vec4 param_vs_lookupOffsetAndScale;                                                                        ""\n"
-            "uniform vec4 param_vs_cameraPositionAndZfar;                                                                       ""\n"
-            "uniform float param_vs_elevationInMeters;                                                                          ""\n"
-            "uniform float param_vs_elevationFactor;                                                                            ""\n"
-            "uniform highp vec4 param_vs_positionAndOffsetInTile;                                                               ""\n"
-            "uniform highp sampler2D param_vs_elevation_dataSampler;                                                            ""\n"
-            "uniform highp vec4 param_vs_texCoordsOffsetAndScale;                                                               ""\n"
-            "uniform highp vec4 param_vs_elevationLayerDataPlace;                                                               ""\n"
-            "                                                                                                                   ""\n"
-            "float interpolatedHeight(in vec2 inTexCoords)                                                                      ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 heixelSize = param_vs_elevationLayerDataPlace.zw * 2.0;                                                   ""\n"
-            "    vec2 texCoords = (inTexCoords - param_vs_elevationLayerDataPlace.zw) / heixelSize;                             ""\n"
-            "    vec2 pixOffset = fract(texCoords);                                                                             ""\n"
-            "    texCoords = floor(texCoords) * heixelSize + param_vs_elevationLayerDataPlace.zw;                               ""\n"
-            "    vec2 minCoords = param_vs_elevationLayerDataPlace.xy - heixelSize;                                             ""\n"
-            "    vec2 maxCoords = minCoords + heixelSize * (%HeixelsPerTileSide%.0 + 2.0);                                      ""\n"
-            "    float blHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.x += heixelSize.x;                                                                                   ""\n"
-            "    float brHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.y += heixelSize.y;                                                                                   ""\n"
-            "    float trHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    texCoords.x -= heixelSize.x;                                                                                   ""\n"
-            "    float tlHeixel = SAMPLE_TEXTURE_2D(param_vs_elevation_dataSampler, clamp(texCoords, minCoords, maxCoords)).r;  ""\n"
-            "    float avbPixel = mix(blHeixel, brHeixel, pixOffset.x);                                                         ""\n"
-            "    float avtPixel = mix(tlHeixel, trHeixel, pixOffset.x);                                                         ""\n"
-            "    return mix(avbPixel, avtPixel, pixOffset.y);                                                                   ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "float extraUpToSphere(in float tileSize, in vec2 posN, in vec3 nTL, in vec3 nTR, in vec3 nBL, in vec3 nBR)         ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec2 dF = (1.0 - posN) / 2.0;                                                                                  ""\n"
-            "    vec2 xE = tan(acos(min(vec2(dot(nTL, nTR), dot(nBL, nBR)), 1.0)) * dF.x) * posN.x;                             ""\n"
-            "    vec2 yE = tan(acos(min(vec2(dot(nTL, nBL), dot(nTR, nBR)), 1.0)) * dF.y) * posN.y;                             ""\n"
-            "    return (mix(xE.x, xE.y, posN.y) + mix(yE.x, yE.y, posN.x)) * tileSize * 0.5;                                   ""\n"
-            "}                                                                                                                  ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            // Get vertex coordinates in world
-            "    bool isElevated = param_vs_elevationInMeters > -12000000.0;                                                    ""\n"
-            "    bool withHeight = in_vs_vertexPosition.y > -12000000.0;                                                        ""\n"
-            "    bool withSurface = abs(param_vs_elevation_scale.w) > 0.0;                                                      ""\n"
-            "    vec2 texCoords = in_vs_vertexPosition.xz * param_vs_lookupOffsetAndScale.z + param_vs_lookupOffsetAndScale.xy; ""\n"
-            "    texCoords -= param_vs_tileId;                                                                                  ""\n"
-            "    vec2 elevationTexCoords = texCoords * param_vs_texCoordsOffsetAndScale.zw;                                     ""\n"
-            "    elevationTexCoords += param_vs_texCoordsOffsetAndScale.xy;                                                     ""\n"
-            "    float surfaceInMeters = withSurface ? interpolatedHeight(elevationTexCoords) : 0.0;                            ""\n"
-            "    float tileOffset = param_vs_positionAndOffsetInTile.z < 0.0 ? texCoords.t : param_vs_positionAndOffsetInTile.w;""\n"
-            "    float metersPerUnit = mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, tileOffset);                 ""\n"
-            "    float elevation = surfaceInMeters * param_vs_elevation_scale.w * param_vs_elevation_scale.z / metersPerUnit;   ""\n"
-            "    float additional = withHeight ? in_vs_vertexPosition.y : surfaceInMeters;                                      ""\n"
-            "    additional = ((isElevated ? param_vs_elevationInMeters : additional) - surfaceInMeters) / metersPerUnit;       ""\n"
-            "    elevation += additional * param_vs_elevationFactor;                                                            ""\n"
-            "    vec3 pv = param_vs_mModel * vec3(in_vs_vertexPosition.x, 0.0, in_vs_vertexPosition.z);                         ""\n"
-            "    vec3 n = vec3(0.0, 1.0, 0.0);                                                                                  ""\n"
-            "    vec3 v = vec3(param_vs_offsetsAndMode.x + pv.x, elevation, param_vs_offsetsAndMode.y + pv.z);                  ""\n"
-            "    if (param_vs_offsetsAndMode.w > 0.0)                                                                           ""\n"
-            "    {                                                                                                              ""\n"
-            //       Calculate vertex position on the globe surface
-            "        const float M_PI = 3.1415926535897932384626433832795;                                                      ""\n"
-            "        const float M_PI_2 = M_PI / 2.0;                                                                           ""\n"
-            "        const float M_2PI = 2.0 * M_PI;                                                                            ""\n"
-            "        vec2 angles = (param_vs_positionAndOffsetInTile.xy + pv.xz - 0.5) * M_2PI;                                 ""\n"
-            "        angles.y = M_PI_2 - atan(exp(angles.y)) * 2.0;                                                             ""\n"
-            "        float csy = cos(angles.y);                                                                                 ""\n"
-            "        vec3 nr = param_vs_mGlobeRotation * vec3(csy * sin(angles.x), csy * cos(angles.x), -sin(angles.y));        ""\n"
-            "        n = normalize(nr);                                                                                         ""\n"
-            "        v = vec3(nr.x, nr.y - param_vs_offsetsAndMode.z, nr.z) + n * elevation;                                    ""\n"
-            "    }                                                                                                              ""\n"
-            "    else if (param_vs_offsetsAndMode.w == 0.0)                                                                     ""\n"
-            "    {                                                                                                              ""\n"
-            //       Find proper position of vertex on the tile
-            "        vec3 leftN = normalize(mix(param_vs_globeTileTLnv, param_vs_globeTileBLnv, texCoords.y));                  ""\n"
-            "        vec3 rightN = normalize(mix(param_vs_globeTileTRnv, param_vs_globeTileBRnv, texCoords.y));                 ""\n"
-            "        vec3 leftVertex = mix(param_vs_globeTileTL, param_vs_globeTileBL, texCoords.y);                            ""\n"
-            "        vec3 rightVertex = mix(param_vs_globeTileTR, param_vs_globeTileBR, texCoords.y);                           ""\n"
-            "        n = normalize(mix(leftN, rightN, texCoords.x));                                                            ""\n"
-            "        elevation += extraUpToSphere(%TileSize3D%.0, texCoords,                                                    ""\n"
-            "            param_vs_globeTileTLnv, param_vs_globeTileTRnv, param_vs_globeTileBLnv, param_vs_globeTileBRnv);       ""\n"
-            "        v = vec3(mix(leftVertex, rightVertex, texCoords.x) + n * elevation);                                       ""\n"
-            "    }                                                                                                              ""\n"
-            "    float dist = distance(param_vs_cameraPositionAndZfar.xyz, v.xyz);                                              ""\n"
-            "    float extraZfar = 2.0 * dist / param_vs_cameraPositionAndZfar.w;                                               ""\n"
-            "    float extraCam = dist / length(param_vs_cameraPositionAndZfar.xyz);                                            ""\n"
-            "    v += n * (min(extraZfar, extraCam) + 0.1);                                                                     ""\n"
-            "    vec4 vertexPosition = param_vs_mPerspectiveProjectionView * vec4(v, 1.0);                                      ""\n"
-            "    gl_Position = vertexPosition * param_vs_resultScale;                                                           ""\n"
-            "                                                                                                                   ""\n"
-            // Prepare distance
-            "    v2f_distance = in_vs_vertexPosition.w;                                                                         ""\n"
-            // Prepare color
-            "    v2f_color.argb = in_vs_vertexColor.xyzw * param_vs_modulationColor.argb;                                       ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT vec4 in_vs_vertexPosition;
+            INPUT vec4 in_vs_vertexColor;
+
+            PARAM_OUTPUT vec4 v2f_color;
+            PARAM_OUTPUT float v2f_distance;
+
+            uniform vec4 param_vs_elevation_scale;
+            uniform mat4 param_vs_mPerspectiveProjectionView;
+            uniform vec4 param_vs_resultScale;
+            uniform mat3 param_vs_mModel;
+            uniform mat3 param_vs_mGlobeRotation;
+            uniform vec4 param_vs_offsetsAndMode;
+            uniform vec3 param_vs_globeTileTL;
+            uniform vec3 param_vs_globeTileTR;
+            uniform vec3 param_vs_globeTileBL;
+            uniform vec3 param_vs_globeTileBR;
+            uniform vec3 param_vs_globeTileTLnv;
+            uniform vec3 param_vs_globeTileTRnv;
+            uniform vec3 param_vs_globeTileBLnv;
+            uniform vec3 param_vs_globeTileBRnv;
+            uniform lowp vec4 param_vs_modulationColor;
+            uniform vec2 param_vs_tileId;
+            uniform vec4 param_vs_lookupOffsetAndScale;
+            uniform vec4 param_vs_cameraPositionAndZfar;
+            uniform float param_vs_elevationInMeters;
+            uniform float param_vs_elevationFactor;
+            uniform highp vec4 param_vs_positionAndOffsetInTile;
+            uniform highp vec4 param_vs_texCoordsOffsetAndScale;
+            %ElevationVertexShader%
+            void main()
+            {
+                bool isElevated = param_vs_elevationInMeters > -12000000.0;
+                bool withHeight = in_vs_vertexPosition.y > -12000000.0;
+                bool withSurface = abs(param_vs_elevation_scale.w) > 0.0;
+                vec2 texCoords = in_vs_vertexPosition.xz * param_vs_lookupOffsetAndScale.z + param_vs_lookupOffsetAndScale.xy;
+                texCoords -= param_vs_tileId;
+                vec2 elevationTexCoords = texCoords * param_vs_texCoordsOffsetAndScale.zw;
+                elevationTexCoords += param_vs_texCoordsOffsetAndScale.xy;
+                float surfaceInMeters = withSurface ? interpolatedHeight(elevationTexCoords) : 0.0;
+                float tileOffset = param_vs_positionAndOffsetInTile.z < 0.0 ? texCoords.t : param_vs_positionAndOffsetInTile.w;
+                float metersPerUnit = mix(param_vs_elevation_scale.x, param_vs_elevation_scale.y, tileOffset);
+                float elevation = surfaceInMeters * param_vs_elevation_scale.w * param_vs_elevation_scale.z / metersPerUnit;
+                float additional = withHeight ? in_vs_vertexPosition.y : surfaceInMeters;
+                additional = ((isElevated ? param_vs_elevationInMeters : additional) - surfaceInMeters) / metersPerUnit;
+                elevation += additional * param_vs_elevationFactor;
+                vec3 pv = param_vs_mModel * vec3(in_vs_vertexPosition.x, 0.0, in_vs_vertexPosition.z);
+                vec3 n = vec3(0.0, 1.0, 0.0);
+                vec3 v = vec3(param_vs_offsetsAndMode.x + pv.x, elevation, param_vs_offsetsAndMode.y + pv.z);
+                if (param_vs_offsetsAndMode.w > 0.0)
+                {
+                    // Calculate the vertex position on the globe.
+                    const float M_PI = 3.1415926535897932384626433832795;
+                    const float M_PI_2 = M_PI / 2.0;
+                    const float M_2PI = 2.0 * M_PI;
+                    vec2 angles = (param_vs_positionAndOffsetInTile.xy + pv.xz - 0.5) * M_2PI;
+                    angles.y = M_PI_2 - atan(exp(angles.y)) * 2.0;
+                    float csy = cos(angles.y);
+                    vec3 nr = param_vs_mGlobeRotation * vec3(csy * sin(angles.x), csy * cos(angles.x), -sin(angles.y));
+                    n = normalize(nr);
+                    v = vec3(nr.x, nr.y - param_vs_offsetsAndMode.z, nr.z) + n * elevation;
+                }
+                else if (param_vs_offsetsAndMode.w == 0.0)
+                {
+                    // Interpolate the vertex position within the tile.
+                    vec3 leftN = normalize(mix(param_vs_globeTileTLnv, param_vs_globeTileBLnv, texCoords.y));
+                    vec3 rightN = normalize(mix(param_vs_globeTileTRnv, param_vs_globeTileBRnv, texCoords.y));
+                    vec3 leftVertex = mix(param_vs_globeTileTL, param_vs_globeTileBL, texCoords.y);
+                    vec3 rightVertex = mix(param_vs_globeTileTR, param_vs_globeTileBR, texCoords.y);
+                    n = normalize(mix(leftN, rightN, texCoords.x));
+                    elevation += extraUpToSphere(%TileSize3D%.0, texCoords,
+                        param_vs_globeTileTLnv, param_vs_globeTileTRnv, param_vs_globeTileBLnv, param_vs_globeTileBRnv);
+                    v = vec3(mix(leftVertex, rightVertex, texCoords.x) + n * elevation);
+                }
+                float dist = distance(param_vs_cameraPositionAndZfar.xyz, v.xyz);
+                float extraZfar = 2.0 * dist / param_vs_cameraPositionAndZfar.w;
+                float extraCam = dist / length(param_vs_cameraPositionAndZfar.xyz);
+                v += n * (min(extraZfar, extraCam) + 0.1);
+                vec4 vertexPosition = param_vs_mPerspectiveProjectionView * vec4(v, 1.0);
+                gl_Position = vertexPosition * param_vs_resultScale;
+
+                v2f_distance = in_vs_vertexPosition.w;
+                v2f_color.argb = in_vs_vertexColor.xyzw * param_vs_modulationColor.argb;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         preprocessedVertexShader.replace("%TileSize3D%", QString::number(AtlasMapRenderer::TileSize3D));
+        preprocessedVertexShader.replace("%ElevationVertexShader%", elevationVertexShader);
         preprocessedVertexShader.replace("%HeixelsPerTileSide%",
             QString::number(AtlasMapRenderer::HeixelsPerTileSide - 1));
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            // Input data
-            "PARAM_INPUT vec4 v2f_color;                                                                                        ""\n"
-            "PARAM_INPUT float v2f_distance;                                                                                    ""\n"
-            "                                                                                                                   ""\n"
-            // Parameters: common data
-            "uniform float param_fs_startingDistance;                                                                           ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    vec4 outColor = v2f_color;                                                                                     ""\n"
-            "    outColor.a = v2f_distance < param_fs_startingDistance ? 0.0 : outColor.a;                                      ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = outColor;                                                                              ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            PARAM_INPUT vec4 v2f_color;
+            PARAM_INPUT float v2f_distance;
+
+            uniform float param_fs_startingDistance;
+
+            void main()
+            {
+                vec4 outColor = v2f_color;
+                outColor.a = v2f_distance < param_fs_startingDistance ? 0.0 : outColor.a;
+                FRAGMENT_COLOR_OUTPUT = outColor;
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);
@@ -3391,39 +3318,41 @@ bool OsmAnd::AtlasMapRendererSymbolsStage_OpenGL::initializeVisibilityCheck()
     }
     if (!_visibilityCheckProgram.id.isValid())
     {
-        const QString vertexShader = QLatin1String(
-            // Input data
-            "INPUT lowp float in_vs_vertexPosition;                                                                             ""\n"
-            // Parameters: common data
-            "uniform vec3 param_vs_firstPointPosition;                                                                          ""\n"
-            "uniform vec3 param_vs_secondPointPosition;                                                                         ""\n"
-            "uniform vec3 param_vs_thirdPointPosition;                                                                          ""\n"
-            "uniform vec3 param_vs_fourthPointPosition;                                                                         ""\n"
-            "uniform vec4 param_vs_cameraInWorld;                                                                               ""\n"
-            "uniform mat4 param_vs_mModelViewProjection;                                                                        ""\n"
-            "uniform vec4 param_vs_resultScale;                                                                                 ""\n"
-            "                                                                                                                   ""\n"
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            // Get vertex coordinates in world
-            "    vec3 v = in_vs_vertexPosition < 2.5 ? param_vs_thirdPointPosition : param_vs_fourthPointPosition;              ""\n"
-            "    v = in_vs_vertexPosition < 1.5 ? param_vs_secondPointPosition : v;                                             ""\n"
-            "    v = in_vs_vertexPosition < 0.5 ? param_vs_firstPointPosition : v;                                              ""\n"
-            "    v.y += 0.2;                                                                                                    ""\n"
-            "    v += normalize(param_vs_cameraInWorld.xyz - v) * 0.3;                                                          ""\n"
-            "    gl_PointSize = param_vs_cameraInWorld.w;                                                                       ""\n"
-            "    vec4 vertex = param_vs_mModelViewProjection * vec4(v.x, v.y, v.z, 1.0);                                        ""\n"
-            "    gl_Position = vertex * param_vs_resultScale;                                                                   ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString vertexShader = unindentShader(QStringLiteral(R"GLSL(
+            INPUT lowp float in_vs_vertexPosition;
+
+            uniform vec3 param_vs_firstPointPosition;
+            uniform vec3 param_vs_secondPointPosition;
+            uniform vec3 param_vs_thirdPointPosition;
+            uniform vec3 param_vs_fourthPointPosition;
+            uniform vec4 param_vs_cameraInWorld;
+            uniform mat4 param_vs_mModelViewProjection;
+            uniform vec4 param_vs_resultScale;
+
+            void main()
+            {
+                vec3 v = in_vs_vertexPosition < 2.5 ? param_vs_thirdPointPosition : param_vs_fourthPointPosition;
+                v = in_vs_vertexPosition < 1.5 ? param_vs_secondPointPosition : v;
+                v = in_vs_vertexPosition < 0.5 ? param_vs_firstPointPosition : v;
+                v.y += 0.2;
+                v += normalize(param_vs_cameraInWorld.xyz - v) * 0.3;
+                gl_PointSize = param_vs_cameraInWorld.w;
+                vec4 vertex = param_vs_mModelViewProjection * vec4(v.x, v.y, v.z, 1.0);
+                gl_Position = vertex * param_vs_resultScale;
+            }
+        )GLSL"));
+
         auto preprocessedVertexShader = vertexShader;
         gpuAPI->preprocessVertexShader(preprocessedVertexShader);
         gpuAPI->optimizeVertexShader(preprocessedVertexShader);
 
-        const QString fragmentShader = QLatin1String(
-            "void main()                                                                                                        ""\n"
-            "{                                                                                                                  ""\n"
-            "    FRAGMENT_COLOR_OUTPUT = vec4(0.0, 0.0, 0.0, 0.0);                                                              ""\n"
-            "}                                                                                                                  ""\n");
+        static const QString fragmentShader = unindentShader(QStringLiteral(R"GLSL(
+            void main()
+            {
+                FRAGMENT_COLOR_OUTPUT = vec4(0.0, 0.0, 0.0, 0.0);
+            }
+        )GLSL"));
+
         auto preprocessedFragmentShader = fragmentShader;
         gpuAPI->preprocessFragmentShader(preprocessedFragmentShader);
         gpuAPI->optimizeFragmentShader(preprocessedFragmentShader);

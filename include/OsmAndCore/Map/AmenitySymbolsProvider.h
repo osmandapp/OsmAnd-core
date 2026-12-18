@@ -80,6 +80,9 @@ namespace OsmAnd
             uint64_t _nextGeneration;
             std::function<void()> _dataChangedHandler;
 
+            std::function<void()> putUnlocked(const TileId tileId, const ZoomLevel zoom,
+                const QList<std::shared_ptr<const Amenity>>& amenities);
+            std::function<void()> clearUnlocked();
             void removeEntryUnlocked(const TileId tileId, const ZoomLevel zoom);
             void shrinkToCapacityUnlocked();
 
@@ -104,6 +107,8 @@ namespace OsmAnd
             void clear();
 
             void setDataChangedHandler(const std::function<void()>& handler);
+
+        friend class OsmAnd::AmenitySymbolsProvider_P;
         };
 
         class OSMAND_CORE_API AmenitySymbolsGroup : public MapSymbolsGroup

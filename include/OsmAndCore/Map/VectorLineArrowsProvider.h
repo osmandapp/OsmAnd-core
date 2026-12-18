@@ -14,6 +14,7 @@
 
 namespace OsmAnd
 {
+    class MapRenderer;
     class VectorLinesCollection;
     class VectorLineArrowsProvider_P;
     class OSMAND_CORE_API VectorLineArrowsProvider
@@ -24,6 +25,9 @@ namespace OsmAnd
 
     private:
         PrivateImplementation<VectorLineArrowsProvider_P> _p;
+        const ObservableAs<void(*)()>& arrowsChanged() const;
+
+        friend class MapRenderer;
     protected:
     public:
         VectorLineArrowsProvider(const std::shared_ptr<VectorLinesCollection>& collection);

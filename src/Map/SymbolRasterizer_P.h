@@ -20,6 +20,8 @@
 #include "MapCommonTypes.h"
 #include "MapPrimitiviser.h"
 #include "SymbolRasterizer.h"
+#include "IconsProvider.h"
+#include "SymbolImageCache.h"
 
 namespace OsmAnd
 {
@@ -37,6 +39,20 @@ namespace OsmAnd
         typedef MapPrimitiviser::TextSymbol::Placement TextSymbolPlacement;
 
     private:
+        SymbolImageCache<QByteArray> _composedIcons;
+        sk_sp<const SkImage> composeLayers(const QList<SymbolIcon>& layers, QByteArray& key) const;
+
+        struct Caption
+        {
+            sk_sp<const SkImage> image;
+            QVector<SkScalar> glyphsWidth;
+            float lineSpacing = 0;
+            float fontAscent = 0;
+            float extraTopSpace = 0;
+            float extraBottomSpace = 0;
+        };
+        SymbolImageCache<QPair<QByteArray, bool>, Caption> _captions;
+
     protected:
         SymbolRasterizer_P(SymbolRasterizer* const owner);
     public:

@@ -108,10 +108,11 @@ namespace OsmAnd
     private:
         friend class MapRasterLayerCache;
         friend class TileSqliteDatabase_P;
+        static int rasterWeightHour(int64_t time);
         enum class RasterPayload { Image, Primitives };
         bool retrieveRasterPayload(TileId tileId, ZoomLevel zoom, int64_t specification,
             RasterPayload payload, ZoomLevel detailedZoom, const QByteArray& cacheKey, int maxBytes,
-            QByteArray& outData, int64_t& outTimestamp) const;
+            QByteArray& outData);
         bool close(bool compact, bool saveMeta);
         PrivateImplementation<TileSqliteDatabase_P> _p;
     protected:
@@ -179,7 +180,7 @@ namespace OsmAnd
         // Dedicated caches may skip BBox recomputation; min/max zoom remains current.
         bool storeTileData(TileId tileId, ZoomLevel zoom, int64_t specification, const QByteArray& data,
             int64_t time = 0, int64_t timestamp = 0, float minValue = 0, float maxValue = 0,
-            const RasterTileData* pRasterData = nullptr, bool updateTileBounds = true);
+            const RasterTileData* pRasterData = nullptr, bool updateTileBounds = true, int64_t staticWeight = 0);
         bool updateTileTimestamp(TileId tileId, ZoomLevel zoom, int64_t specification, int64_t timestamp);
         bool updateTileDataFrom(const QString& dbFilePath, const QString* specName = nullptr);
         bool removeTileData(TileId tileId, ZoomLevel zoom, int64_t specification = 0);
@@ -190,7 +191,7 @@ namespace OsmAnd
         bool removeSpecificTilesData(int64_t specification);
         bool removePreviousTilesData(int64_t specification);
         bool removeOlderTilesData(int64_t time);
-        // Limit total image, primitives and cache-key BLOB bytes, evicting least recently used tiles.
+        // Evict lowest-weight raster tiles, or oldest ordinary tiles, to limit total payload bytes.
         // When above maxBytes, reduce to targetBytes; freed pages are reused by later writes.
         // Raster caches can defer exact scans until checkIntervalBytes have been written.
         // Between checks the payload can exceed maxBytes by less than that interval.

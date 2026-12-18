@@ -4,6 +4,8 @@
 #include "GeoTileRasterizer.h"
 
 #include "ignore_warnings_on_external_includes.h"
+#include <QDataStream>
+#include <QRegularExpression>
 #include <cpl_vsi.h>
 #include "restore_internal_warnings.h"
 
@@ -27,6 +29,17 @@ static const int64_t GEOTIFF_FRESHNESS_PERIOD = 900000;
 
 // During this time period raster data in cache will represent an actual online data (5 min)
 static const int64_t RASTER_FRESHNESS_PERIOD = 300000;
+
+static const OsmAnd::WeatherSource weatherSources[] = {OsmAnd::WeatherSource::GFS, OsmAnd::WeatherSource::ECMWF};
+
+// Keep forecast times ordered for removePreviousTilesData. The low 16 bits hold
+// either a band number or the existing combination mask (band bits shifted by 8).
+static int64_t rasterSpecification(int64_t dateTime, OsmAnd::BandIndex band = 0)
+{
+    if (dateTime > (INT64_MAX >> 16))
+        return INT64_MAX;
+    return (std::max<int64_t>(0, dateTime) << 16) | band;
+}
 
 OsmAnd::WeatherTileResourceProvider_P::WeatherTileResourceProvider_P(
     WeatherTileResourceProvider* const owner_,
@@ -106,15 +119,16 @@ OsmAnd::WeatherTileResourceProvider_P::WeatherTileResourceProvider_P(
     _obtainValueThreadPool->setMaxThreadCount(1);
     _obtainCacheDataThreadPool->setMaxThreadCount(4);
     _obtainOnlineDataThreadPool->setMaxThreadCount(4);
-    
-    
-    auto gfsDb = createGeoTilesDatabase(WeatherSource::GFS);
-    if (gfsDb)
-        _geoTilesDbMap.insert(WeatherSource::GFS, gfsDb);
-        
-    auto ecmwfDb = createGeoTilesDatabase(WeatherSource::ECMWF);
-    if (ecmwfDb)
-        _geoTilesDbMap.insert(WeatherSource::ECMWF, ecmwfDb);
+
+    const QDir cacheDir(localCachePath);
+    const auto legacyFiles = cacheDir.entryList({QStringLiteral("*_weather_cache_*.db"),
+        QStringLiteral("weather_cache_*.db")}, QDir::Files);
+    for (const auto& name : legacyFiles)
+        QFile::remove(cacheDir.filePath(name));
+    removePartialDownloads();
+
+    for (const auto source : weatherSources)
+        getGeoTilesDatabase(source);
 }
 
 OsmAnd::WeatherTileResourceProvider_P::~WeatherTileResourceProvider_P()
@@ -195,7 +209,7 @@ bool OsmAnd::WeatherTileResourceProvider_P::isDownloadingTiles() const
 {
     QReadLocker scopedLocker(&_lock);
 
-    return _currentDownloadingTileIds.size() > 0;
+    return !_currentDownloads.isEmpty();
 }
 
 bool OsmAnd::WeatherTileResourceProvider_P::isEvaluatingTiles() const
@@ -214,7 +228,7 @@ QList<OsmAnd::TileId> OsmAnd::WeatherTileResourceProvider_P::getCurrentDownloadi
 {
     QReadLocker scopedLocker(&_lock);
 
-    return _currentDownloadingTileIds;
+    return _currentDownloads.values();
 }
 
 QList<OsmAnd::TileId> OsmAnd::WeatherTileResourceProvider_P::getCurrentEvaluatingTileIds() const
@@ -252,14 +266,12 @@ std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_
 }
 
 std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_P::createRasterTilesDatabase(
-    BandIndex band, WeatherSource weatherSource)
+    WeatherSource source, bool create)
 {
-    auto rasterDbCachePath = localCachePath
-        + QDir::separator()
-        + getWeatherSourcePrefix(weatherSource)
-        + QStringLiteral("weather_cache_")
-        + QString::number(band)
-        + QStringLiteral(".db");
+    const auto rasterDbCachePath = QDir(localCachePath).filePath(getWeatherSourcePrefix(source)
+        + QStringLiteral("weather_raster.db"));
+    if (!create && !QFile::exists(rasterDbCachePath))
+        return nullptr;
 
     auto db = std::make_shared<TileSqliteDatabase>(rasterDbCachePath);
     if (db->open(true))
@@ -281,32 +293,32 @@ std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_
     return nullptr;
 }
 
-bool OsmAnd::WeatherTileResourceProvider_P::obtainGeoTileTime(
-        const TileId tileId,
-        const ZoomLevel zoom,
-        const int64_t dateTime,
-        int64_t& outTime)
+void OsmAnd::WeatherTileResourceProvider_P::removePartialDownloads()
 {
-    auto geoDb = getGeoTilesDatabase();
-    if (geoDb && geoDb->isOpened())
+    const QDir cacheDir(localCachePath);
+    const auto files = cacheDir.entryList({QStringLiteral("*.tiff"), QStringLiteral("*.tiff.gz")}, QDir::Files);
+    const QRegularExpression tileName(QStringLiteral("^([0-9]{8}_[0-9]{4}_[0-9]+_[0-9]+_[0-9]+[.]tiff)([.]gz)?$"));
+    QReadLocker locker(&_lock);
+    for (const auto& name : files)
     {
-        geoDb->obtainTileTime(tileId, zoom, outTime, dateTime);
-        return true;
+        const auto match = tileName.match(name);
+        if (match.hasMatch() && !_currentDownloads.contains(match.captured(1)))
+            QFile::remove(cacheDir.filePath(name));
     }
-    return false;
 }
 
 int64_t OsmAnd::WeatherTileResourceProvider_P::obtainGeoTile(
+        WeatherSource source,
         const TileId tileId,
         const ZoomLevel zoom,
         const int64_t dateTime,
         QByteArray& outData,
         bool forceDownload /*= false*/,
-        bool localData /*= false*/,
-        std::shared_ptr<const IQueryController> queryController /*= nullptr*/)
+        bool localData /*= false*/)
 {
     auto dateTimeStr = Utilities::getDateTimeString(dateTime);
-    auto geoTileUrl = getWeatherTilesUrlPrefix() + dateTimeStr + "/"
+    const auto& urlPrefix = source == WeatherSource::ECMWF ? ECMWF_WEATHER_TILES_URL_PREFIX : GFS_WEATHER_TILES_URL_PREFIX;
+    auto geoTileUrl = urlPrefix + dateTimeStr + "/"
         + QString::number(zoom) + QStringLiteral("_")
         + QString::number(tileId.x) + QStringLiteral("_")
         + QString::number(15 - tileId.y) + QStringLiteral(".tiff.gz");
@@ -318,7 +330,7 @@ int64_t OsmAnd::WeatherTileResourceProvider_P::obtainGeoTile(
     if (forceDownload || !localData)
         withLock = preLockGeoTile(tileId, zoom);
 
-    auto geoDb = getGeoTilesDatabase();
+    auto geoDb = getGeoTilesDatabase(source);
     if (geoDb && geoDb->isOpened())
     {
         int64_t timestamp = 0;
@@ -334,27 +346,25 @@ int64_t OsmAnd::WeatherTileResourceProvider_P::obtainGeoTile(
                 lockGeoTile(tileId, zoom);
                 withLock = true;
             }
-            auto filePath = localCachePath
-                + QDir::separator()
-                + dateTimeStr + QStringLiteral("_")
+            const auto fileName = dateTimeStr + QStringLiteral("_")
                 + QString::number(zoom) + QStringLiteral("_")
                 + QString::number(tileId.x) + QStringLiteral("_")
                 + QString::number(15 - tileId.y)
                 + QStringLiteral(".tiff");
 
-            auto filePathGz = filePath + QStringLiteral(".gz");
+            const auto filePath = QDir(localCachePath).filePath(fileName);
+            const auto filePathGz = filePath + QStringLiteral(".gz");
 
             {
                 QWriteLocker scopedLocker(&_lock);
 
-                _currentDownloadingTileIds << tileId;
+                _currentDownloads.insert(fileName, tileId);
             }
 
+            // Other tiles and widgets may be waiting for this GeoTIFF. Finish caching it
+            // before the individual consumers handle their own cancellation.
             IWebClient::DataRequest dataRequest;
-            if (queryController)
-                dataRequest.queryController = queryController;
-            auto generatedTime =
-                webClient->downloadFile(geoTileUrl, filePathGz, obtainedTime, dataRequest);
+            const auto generatedTime = webClient->downloadFile(geoTileUrl, filePathGz, obtainedTime, dataRequest);
             if (generatedTime > 0)
             {
                 ArchiveReader archive(filePathGz);
@@ -386,16 +396,17 @@ int64_t OsmAnd::WeatherTileResourceProvider_P::obtainGeoTile(
                         }
                     }
                 }
-                QFile(filePathGz).remove();
-                QFile(filePath).remove();
             }
             else if (hasData)
                 geoDb->updateTileTimestamp(tileId, zoom, dateTime, currentTime);
 
+            QFile::remove(filePathGz);
+            QFile::remove(filePath);
+
             {
                 QWriteLocker scopedLocker(&_lock);
 
-                _currentDownloadingTileIds.removeOne(tileId);
+                _currentDownloads.remove(fileName);
             }
         }
     }
@@ -574,75 +585,50 @@ void OsmAnd::WeatherTileResourceProvider_P::downloadGeoTilesAsync(
     QThreadPool::globalInstance()->start(task, -1);
 }
 
-std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_P::getGeoTilesDatabase()
+std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_P::getGeoTilesDatabase(WeatherSource source)
 {
-    auto currentWeatherSource = getStorageWeatherSource();
-
     {
-        QReadLocker geoScopedLocker(&_geoDbLock);
-
-        const auto citGeoDb = _geoTilesDbMap.constFind(currentWeatherSource);
-        if (citGeoDb != _geoTilesDbMap.cend())
-            return *citGeoDb;
+        QReadLocker locker(&_dbLock);
+        if (const auto db = _geoTilesDbMap.value(source))
+            return db;
     }
-    {
-        QWriteLocker geoScopedLocker(&_geoDbLock);
-
-        const auto citGeoDb = _geoTilesDbMap.constFind(currentWeatherSource);
-        if (citGeoDb != _geoTilesDbMap.cend())
-            return *citGeoDb;
-
-        auto db = createGeoTilesDatabase(currentWeatherSource);
-        if (db)
-            _geoTilesDbMap.insert(currentWeatherSource, db);
-
-        return db;
-    }
+    QWriteLocker locker(&_dbLock);
+    auto& db = _geoTilesDbMap[source];
+    if (!db)
+        db = createGeoTilesDatabase(source);
+    return db;
 }
 
 std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_P::getRasterTilesDatabase(
-    BandIndex band)
+    WeatherSource source, bool create)
 {
-    auto currentWeatherSource = getStorageWeatherSource();
-    auto key = QPair<WeatherSource, BandIndex>(currentWeatherSource, band);
-    
     {
-        QReadLocker scopedLocker(&_rasterDbLock);
-        
-        const auto citRasterDb = _rasterTilesDbMap.constFind(key);
-        if (citRasterDb != _rasterTilesDbMap.cend())
-            return *citRasterDb;
+        QReadLocker locker(&_dbLock);
+        if (const auto db = _rasterTilesDbMap.value(source))
+            return db;
     }
-    {
-        QWriteLocker scopedLocker(&_rasterDbLock);
-        
-        const auto citRasterDb = _rasterTilesDbMap.constFind(key);
-        if (citRasterDb != _rasterTilesDbMap.cend())
-            return *citRasterDb;
-
-        auto db = createRasterTilesDatabase(band, currentWeatherSource);
-        if (db)
-            _rasterTilesDbMap.insert(key, db);
-        
-        return db;
-    }
+    QWriteLocker locker(&_dbLock);
+    auto& db = _rasterTilesDbMap[source];
+    if (!db)
+        db = createRasterTilesDatabase(source, create);
+    return db;
 }
 
 bool OsmAnd::WeatherTileResourceProvider_P::isEmpty()
 {
-    QWriteLocker geoScopedLocker(&_geoDbLock);
-    
-    auto currentWeatherSource = getStorageWeatherSource();
-    const auto citGeoDb = _geoTilesDbMap.constFind(currentWeatherSource);
-    if (citGeoDb != _geoTilesDbMap.cend())
-        return (*citGeoDb)->isEmpty();
-    
+    for (const auto source : weatherSources)
+    {
+        const auto geoDb = getGeoTilesDatabase(source);
+        const auto rasterDb = getRasterTilesDatabase(source, false);
+        if (!geoDb || !geoDb->isEmpty() || (rasterDb && !rasterDb->isEmpty()))
+            return false;
+    }
     return true;
 }
 
 bool OsmAnd::WeatherTileResourceProvider_P::importTileData(const QString& dbFilePath)
 {
-    auto geoDb = getGeoTilesDatabase();
+    auto geoDb = getGeoTilesDatabase(getStorageWeatherSource());
     if (geoDb)
     {
         const auto specName = QStringLiteral("forecastdate");
@@ -652,167 +638,33 @@ bool OsmAnd::WeatherTileResourceProvider_P::importTileData(const QString& dbFile
     return true;
 }
 
-QList<OsmAnd::BandIndex> OsmAnd::WeatherTileResourceProvider_P::getAllBandCombinations()
-{
-    WeatherBand bandNumbers[] = {
-        WeatherBand::Cloud,
-        WeatherBand::Temperature,
-        WeatherBand::Pressure,
-        WeatherBand::WindSpeed,
-        WeatherBand::Precipitation,
-        WeatherBand::WindWestToEast, // Should always be in the end of this array
-        WeatherBand::WindSouthToNorth}; // Should always be in the end of this array
-    const auto bandsCount = sizeof(bandNumbers) / sizeof(WeatherBand) - 2;
-    const auto combinationsCount = (1u << bandsCount);
-    std::bitset<combinationsCount> bits;
-    QList<BandIndex> values;
-    for (BandIndex i = 0; i < combinationsCount; i++)
-    {
-        BandIndex combination = 0;
-        bits = i;
-        for (BandIndex j = 0; j < bandsCount; j++)
-            combination |= bits[j] ? 1u << static_cast<int>(bandNumbers[j]) : 0;
-        values.append(combination << 8);
-    }
-    for (BandIndex i = 0; i < bandsCount; i++)
-        values.append(static_cast<BandIndex>(bandNumbers[i]));
-
-    return values;
-}
-
 uint64_t OsmAnd::WeatherTileResourceProvider_P::calculateTilesSize(
     const QList<TileId>& tileIds,
     const QList<TileId>& excludeTileIds,
     const ZoomLevel zoom,
-    const int64_t dateTime,
-    const bool rasterOnly /*= false*/)
+    const int64_t dateTime)
 {
     uint64_t size = 0;
-    bool hasTileIds = !tileIds.isEmpty();
-    if (!rasterOnly)
-    {
-        auto geoDb = getGeoTilesDatabase();
-        if (geoDb)
-        {
-            QReadLocker geoScopedLocker(&_geoDbLock);
-
-            QList<TileId> geoDBbTileIds;
-            if (!geoDb->getTileIds(geoDBbTileIds, zoom, dateTime))
-            {
-                auto geoDbCachePath = localCachePath
-                        + QDir::separator()
-                        + getWeatherSourcePrefix(getWeatherSource())
-                        + QStringLiteral("weather_tiffs.db");
-                LogPrintf(LogSeverityLevel::Error,
-                        "Failed to get tile ids from weather geo cache db file: %s", qPrintable(geoDbCachePath));
-            }
-            else
-            {
-                QList<TileId> geoTileIdsToCalculate;
-                for (const auto& geoDBTileId : constOf(geoDBbTileIds))
-                {
-                    if ((!hasTileIds || tileIds.contains(geoDBTileId)) && !excludeTileIds.contains(geoDBTileId))
-                        geoTileIdsToCalculate.append(geoDBTileId);
-                }
-                if (!geoTileIdsToCalculate.isEmpty())
-                    geoDb->getTilesSize(geoTileIdsToCalculate, size, zoom, dateTime);
-            }
-        }
-    }
-
-    const auto values = getAllBandCombinations();
-    for (auto band : values)
-    {
-        auto rasterDbCachePath = localCachePath
-            + QDir::separator()
-            + getWeatherSourcePrefix(getWeatherSource())
-            + QStringLiteral("weather_cache_")
-            + QString::number(band)
-            + QStringLiteral(".db");
-
-        if (QFile(rasterDbCachePath).exists())
-        {
-            auto rasterDb = getRasterTilesDatabase(band);
-            if (rasterDb)
-            {
-                QReadLocker geoScopedLocker(&_rasterDbLock);
-
-                QList<TileId> rasterDBTileIds;
-                if (!rasterDb->getTileIds(rasterDBTileIds, zoom, dateTime))
-                {
-                    LogPrintf(LogSeverityLevel::Error,
-                        "Failed to get tile ids from weather raster cache db file: %s", qPrintable(rasterDbCachePath));
-                }
-                else
-                {
-                    QList<TileId> rasterTileIdsToCalculate = QList<TileId>();
-                    const auto maxZoom = WeatherTileResourceProvider::getTileZoom(WeatherLayer::High);
-                    int zoomShift = maxZoom - zoom;
-                    for (const auto &rasterDBTileId : constOf(rasterDBTileIds))
-                    {
-                        if (((hasTileIds && tileIds.contains(rasterDBTileId))
-                            || !hasTileIds) && !excludeTileIds.contains(rasterDBTileId))
-                        {
-                            rasterTileIdsToCalculate.append(rasterDBTileId);
-                            if (zoomShift > 0)
-                            {
-                                const auto highZoomTiles =
-                                    Utilities::getTileIdsUnderscaledByZoomShift(rasterDBTileId, zoomShift).toList();
-                                uint64_t highZoomTilesSize = 0;
-                                if (rasterDb->getTilesSize(highZoomTiles, highZoomTilesSize, maxZoom, dateTime))
-                                    size += highZoomTilesSize;
-                            }
-                        }
-                    }
-                    if (!rasterTileIdsToCalculate.isEmpty())
-                    {
-                        uint64_t rasterTilesSize = 0;
-                        if (rasterDb->getTilesSize(rasterTileIdsToCalculate, rasterTilesSize, zoom, dateTime))
-                            size += rasterTilesSize;
-                    }
-                }
-            }
-        }
-    }
-
+    calculateOrRemoveTiles(tileIds, excludeTileIds, zoom, dateTime, &size);
     return size;
 }
 
-bool OsmAnd::WeatherTileResourceProvider_P::removeTileDataBefore(
-    const int64_t dateTime)
+bool OsmAnd::WeatherTileResourceProvider_P::removeTileDataBefore(const int64_t dateTime)
 {
+    removePartialDownloads();
+    // A future cutoff applies only to the selected source.
+    const auto selected = getStorageWeatherSource();
+    const auto now = QDateTime::currentMSecsSinceEpoch();
     bool res = true;
-    auto geoDb = getGeoTilesDatabase();
-    if (geoDb)
+    for (const auto source : weatherSources)
     {
-        QWriteLocker geoScopedLocker(&_geoDbLock);
-
-        res &= geoDb->removePreviousTilesData(dateTime);
+        const auto geoDb = getGeoTilesDatabase(source);
+        const auto rasterDb = getRasterTilesDatabase(source, false);
+        const auto cutoff = source == selected ? dateTime : std::min<int64_t>(dateTime, now);
+        res &= geoDb && geoDb->removePreviousTilesData(cutoff);
+        if (rasterDb)
+            res &= rasterDb->removePreviousTilesData(rasterSpecification(cutoff));
     }
-
-    auto dateTiemStr = Utilities::getDateTimeString(dateTime);
-    const auto values = getAllBandCombinations();
-    for (auto band : values)
-    {
-        auto rasterDbCachePath = localCachePath
-            + QDir::separator()
-            + getWeatherSourcePrefix(getWeatherSource())
-            + QStringLiteral("weather_cache_")
-            + QString::number(band)
-            + QStringLiteral(".db");
-
-        if (QFile(rasterDbCachePath).exists())
-        {
-            auto rasterTileDb = getRasterTilesDatabase(band);
-            if (rasterTileDb)
-            {
-                QWriteLocker rasterScopedLocker(&_rasterDbLock);
-
-                res &= rasterTileDb->removePreviousTilesData(dateTime);
-            }
-        }
-    }
-
     return res;
 }
 
@@ -822,111 +674,93 @@ bool OsmAnd::WeatherTileResourceProvider_P::removeTileData(
     const ZoomLevel zoom,
     const int64_t dateTime)
 {
-    bool res = true;
-    auto geoDb = getGeoTilesDatabase();
-    if (geoDb)
-    {
-        QWriteLocker geoScopedLocker(&_geoDbLock);
-
-        res &= removeTileIds(geoDb, tileIds, excludeTileIds, zoom, dateTime);
-    }
-
-    auto dateTiemStr = Utilities::getDateTimeString(dateTime);
-    const auto values = getAllBandCombinations();
-    for (auto band : values)
-    {
-        auto rasterDbCachePath = localCachePath
-            + QDir::separator()
-            + getWeatherSourcePrefix(getWeatherSource())
-            + QStringLiteral("weather_cache_")
-            + QString::number(band)
-            + QStringLiteral(".db");
-
-        if (QFile(rasterDbCachePath).exists())
-        {
-            auto rasterTileDb = getRasterTilesDatabase(band);
-            if (rasterTileDb)
-            {
-                QWriteLocker rasterScopedLocker(&_rasterDbLock);
-
-                res &= removeTileIds(rasterTileDb, tileIds, excludeTileIds, zoom, dateTime);
-            }
-        }
-    }
-
-    return res;
+    return calculateOrRemoveTiles(tileIds, excludeTileIds, zoom, dateTime, nullptr);
 }
 
-bool OsmAnd::WeatherTileResourceProvider_P::removeTileIds(
-    const std::shared_ptr<TileSqliteDatabase>& tilesDb,
+bool OsmAnd::WeatherTileResourceProvider_P::calculateOrRemoveTiles(
     const QList<TileId>& tileIds,
     const QList<TileId>& excludeTileIds,
-    const ZoomLevel zoom,
-    const int64_t dateTime)
+    ZoomLevel zoom,
+    int64_t dateTime,
+    uint64_t* size)
 {
+    const auto source = getStorageWeatherSource();
+    const auto geoDb = getGeoTilesDatabase(source);
+    const auto rasterDb = getRasterTilesDatabase(source, false);
+    const auto highZoom = WeatherTileResourceProvider::getTileZoom(WeatherLayer::High);
     bool res = true;
-    if (!tilesDb->isEmpty())
+    for (const auto& db : {geoDb, rasterDb})
     {
-        QList<TileId> dbTileIds;
-        if (!tilesDb->getTileIds(dbTileIds, zoom, dateTime))
-        {
-            res = false;
-            LogPrintf(LogSeverityLevel::Error,
-                      "Failed to get tile ids from weather cache db file: %s", qPrintable(tilesDb->filename));
-        }
+        if (!db)
+            continue;
+
+        QList<int64_t> specifications;
+        if (db == geoDb || dateTime == 0)
+            specifications << dateTime; // Zero matches every forecast and layer.
         else
         {
-            bool hasTileIds = !tileIds.isEmpty();
-            QList<TileId> tilesToDelete;
-            for (auto &dbTileId : dbTileIds)
+            for (BandIndex band = 1; band <= static_cast<BandIndex>(WeatherBand::WindSouthToNorth); ++band)
+                specifications << rasterSpecification(dateTime, band);
+            // Combinations contain any subset of Cloud through Precipitation, including wind alone.
+            const auto firstBit = 1u << static_cast<BandIndex>(WeatherBand::Cloud);
+            const auto lastBit = 1u << static_cast<BandIndex>(WeatherBand::Precipitation);
+            for (BandIndex mask = 0; mask < 2 * lastBit; mask += firstBit)
+                specifications << rasterSpecification(dateTime, mask << 8);
+        }
+
+        QList<ZoomLevel> levels{zoom};
+        if (db == rasterDb && highZoom > zoom)
+            levels << highZoom;
+        bool removed = false;
+        for (const auto level : constOf(levels))
+        {
+            if (level < db->getMinZoom() || level > db->getMaxZoom())
+                continue;
+
+            // A high-zoom raster can be cached without its low-zoom parent.
+            QList<TileId> ids;
+            if (!db->getTileIds(ids, level))
+                return false;
+            QList<TileId> matches;
+            for (const auto& id : constOf(ids))
             {
-                bool shouldDelete = ((hasTileIds && tileIds.contains(dbTileId)) || !hasTileIds)
-                    && !excludeTileIds.contains(dbTileId);
-                if (shouldDelete)
-                    tilesToDelete.append(dbTileId);
+                const auto parent = Utilities::getTileIdOverscaledByZoomShift(id, level - zoom);
+                if ((tileIds.isEmpty() || tileIds.contains(parent)) && !excludeTileIds.contains(parent))
+                    matches.append(id);
             }
-            if (!tilesToDelete.isEmpty())
+            if (matches.isEmpty())
+                continue;
+
+            for (const auto spec : constOf(specifications))
             {
-                res &= tilesDb->removeTilesData(tilesToDelete, zoom, dateTime);
-                if (res)
+                if (size)
                 {
-                    QList<TileId> maxZoomTilesToDelete;
-                    const auto maxZoom = WeatherTileResourceProvider::getTileZoom(WeatherLayer::High);
-                    QList<TileId> dbMaxZoomTileIds;
-                    if (tilesDb->getTileIds(dbMaxZoomTileIds, maxZoom, dateTime))
-                    {
-                        for (auto &dbMaxZoomTileId : dbMaxZoomTileIds)
-                        {
-                            const auto overscaledTileId =
-                                Utilities::getTileIdOverscaledByZoomShift(dbMaxZoomTileId, maxZoom - zoom);
-                            if (tilesToDelete.contains(overscaledTileId))
-                                maxZoomTilesToDelete.append(dbMaxZoomTileId);
-                        }
-                        res &= tilesDb->removeTilesData(maxZoomTilesToDelete, maxZoom, dateTime);
-                    }
+                    uint64_t bytes = 0;
+                    res &= db->getTilesSize(matches, bytes, level, spec);
+                    *size += bytes;
+                }
+                else
+                {
+                    res &= db->removeTilesData(matches, level, spec);
+                    removed = true;
                 }
             }
-            if (res)
-                tilesDb->compact();
         }
+        if (removed)
+            res &= db->compact();
     }
     return res;
 }
 
 bool OsmAnd::WeatherTileResourceProvider_P::closeProvider()
 {
-    QWriteLocker geoScopedLocker(&_geoDbLock);
-    QWriteLocker rasterScopedLocker(&_rasterDbLock);
-
-    for (auto& db : _geoTilesDbMap.values())
-    {
+    QWriteLocker locker(&_dbLock);
+    for (const auto& db : constOf(_geoTilesDbMap))
         if (db)
             db->close();
-    }
-    
-    for (auto& db : _rasterTilesDbMap.values())
-        db->close();
-    
+    for (const auto& db : constOf(_rasterTilesDbMap))
+        if (db)
+            db->close();
     return true;
 }
 
@@ -962,6 +796,11 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::run()
     bool abortIfNotRecent = request->abortIfNotRecent;
 
     QList<double> values;
+    if (request->queryController && request->queryController->isAborted())
+    {
+        callback(false, values, nullptr);
+        return;
+    }
     if (provider->getCachedValues(point31, zoom, dateTimeStr, values))
     {
         callback(true, values, nullptr);
@@ -989,8 +828,9 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::run()
     );
 
     QByteArray geoTileData;
-    if (provider->obtainGeoTile(
-        geoTileId, geoTileZoom, dateTime, geoTileData, false, localData, request->queryController) > 0)
+    if (provider->obtainGeoTile(provider->getStorageWeatherSource(),
+        geoTileId, geoTileZoom, dateTime, geoTileData, false, localData) > 0
+        && (!request->queryController || !request->queryController->isAborted()))
     {
         GeoTileEvaluator *evaluator = new GeoTileEvaluator(
             geoTileId,
@@ -1052,16 +892,15 @@ OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::~ObtainTileTask()
 sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::createTileImage(
     const QHash<BandIndex, sk_sp<const SkImage>>& bandImages,
     const QList<BandIndex>& bands,
+    const QHash<BandIndex, std::shared_ptr<const GeoBandSettings>>& bandSettings,
     const bool withWindAnimation)
 {
-    const auto provider = _provider.lock();
-    if (!provider || bandImages.empty() || bands.empty())
+    if (bandImages.empty() || bands.empty())
         return nullptr;
 
     QList<sk_sp<const SkImage>> topImages;
     QList<sk_sp<const SkImage>> bottomImages;
     QList<float> alphas;
-    const auto& bandSettings = provider->getBandSettings();
     for (auto band : bands)
     {
         const auto citImage = bandImages.constFind(band);
@@ -1140,14 +979,6 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
         withWindAnimation = withWindVectors;
     }
 
-    BandIndex combination = 0;
-    if (withWindVectors)
-    {
-        for (auto band : bands)
-            combination |= 1u << band + 8;
-        bands.append(static_cast<BandIndex>(WeatherBand::WindWestToEast));
-        bands.append(static_cast<BandIndex>(WeatherBand::WindSouthToNorth));
-    }
     bool cacheOnly = request->cacheOnly;
     bool localData = request->localData || cacheOnly;
 
@@ -1182,90 +1013,96 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
     else
         geoTileId = tileId;
 
+    const auto bandSettings = provider->getBandSettings();
+    BandIndex combination = 0;
+    QByteArray styleKey;
+    if (withWindVectors)
+    {
+        // Keep one row per forecast and mask. Tag its pixels with the exact draw order
+        // and opacities used to compose them, even if settings change during the write.
+        styleKey = QByteArrayLiteral("opacity-v1");
+        QDataStream style(&styleKey, QIODevice::Append);
+        style.setFloatingPointPrecision(QDataStream::SinglePrecision);
+        for (auto band : bands)
+        {
+            const auto settings = bandSettings.value(band);
+            if (!settings)
+                return nullptr;
+            combination |= 1u << (band + 8);
+            style << band << settings->opacity;
+        }
+        bands.append(static_cast<BandIndex>(WeatherBand::WindWestToEast));
+        bands.append(static_cast<BandIndex>(WeatherBand::WindSouthToNorth));
+    }
+
     QList<BandIndex> missingBands;
     QHash<BandIndex, sk_sp<const SkImage>> images;
     int64_t minTimeOfRaster = INT64_MAX;
     int64_t minTimestampOfRaster = INT64_MAX;
     const auto currentTime = QDateTime::currentMSecsSinceEpoch();
 
-    if  (withWindVectors)
+    const auto source = provider->getStorageWeatherSource();
+    const auto db = provider->getRasterTilesDatabase(source);
+    const auto geoDb = provider->getGeoTilesDatabase(source);
+    int64_t cachedGeoTime = 0;
+    if (geoDb)
+        geoDb->obtainTileTime(geoTileId, geoTileZoom, cachedGeoTime, dateTime);
+
+    const auto combinationSpec = rasterSpecification(dateTime, combination);
+    if (withWindVectors && db)
     {
-        auto db = provider->getRasterTilesDatabase(combination);
-        if (db && db->isOpened())
+        QByteArray data;
+        int64_t rasterTime = 0;
+        int64_t rasterTimestamp = 0;
+        if (db->retrieveTileData(tileId, zoom, combinationSpec, data, &rasterTime, &rasterTimestamp)
+            && rasterTime >= cachedGeoTime && data.endsWith(styleKey))
         {
-            QByteArray data;
-            int64_t rasterTime = 0;
-            int64_t rasterTimestamp = 0;
-            if (db->retrieveTileData(tileId, zoom, dateTime, data, &rasterTime, &rasterTimestamp) && !data.isEmpty())
+            data.chop(styleKey.size());
+            bool isFreshRaster = currentTime - rasterTimestamp < RASTER_FRESHNESS_PERIOD;
+            const auto image = SkiaUtilities::createImageFromRawData(data,
+                withWindAnimation ? SkAlphaType::kOpaque_SkAlphaType : SkAlphaType::kPremul_SkAlphaType);
+            if (image && (localData || isFreshRaster))
             {
-                int64_t geoTileTime = 0;
-                if (provider->obtainGeoTileTime(geoTileId, geoTileZoom, dateTime, geoTileTime)
-                    && rasterTime >= geoTileTime)
-                {
-                    bool isFreshRaster = currentTime - rasterTimestamp < RASTER_FRESHNESS_PERIOD;
-                    const auto image = SkiaUtilities::createImageFromRawData(data,
-                        withWindAnimation ? SkAlphaType::kOpaque_SkAlphaType : SkAlphaType::kPremul_SkAlphaType);
-                    if (image && (localData || isFreshRaster))
-                    {
-                        success = isFreshRaster; // without "success" to initiate second reqiuest for a fresh data
-                        return image;
-                    }
-                }
+                success = isFreshRaster;
+                return image;
             }
         }
     }
 
     for (auto band : bands)
     {
-        auto db = provider->getRasterTilesDatabase(band);
-        if (db && db->isOpened())
+        QByteArray data;
+        int64_t rasterTime = 0;
+        int64_t rasterTimestamp = 0;
+        if (db && db->retrieveTileData(tileId, zoom, rasterSpecification(dateTime, band), data, &rasterTime, &rasterTimestamp)
+            && !data.isEmpty() && rasterTime >= cachedGeoTime)
         {
-            QByteArray data;
-            int64_t rasterTime = 0;
-            int64_t rasterTimestamp = 0;
-            if (db->retrieveTileData(tileId, zoom, dateTime, data, &rasterTime, &rasterTimestamp) && !data.isEmpty())
+            if (const auto image = SkiaUtilities::createImageFromData(data))
             {
-                int64_t geoTileTime = 0;
-                if (provider->obtainGeoTileTime(geoTileId, geoTileZoom, dateTime, geoTileTime)
-                    && rasterTime >= geoTileTime)
-                {
-                    minTimeOfRaster = std::min(minTimeOfRaster, rasterTime);
-                    minTimestampOfRaster = std::min(minTimestampOfRaster, rasterTimestamp);
-                    const auto image = SkiaUtilities::createImageFromData(data);
-                    if (image)
-                        images.insert(band, image);
-                    else
-                        missingBands << band;
-                }
-                else
-                    missingBands << band;
+                minTimeOfRaster = std::min(minTimeOfRaster, rasterTime);
+                minTimestampOfRaster = std::min(minTimestampOfRaster, rasterTimestamp);
+                images.insert(band, image);
+                continue;
             }
-            else
-                missingBands << band;
         }
+        missingBands << band;
     }
 
     bool isFreshRaster = currentTime - minTimestampOfRaster < RASTER_FRESHNESS_PERIOD;
 
     if (!images.empty() && missingBands.empty() && (localData || isFreshRaster))
     {
-        auto image = createTileImage(images, bands, withWindAnimation);
+        auto image = createTileImage(images, bands, bandSettings, withWindAnimation);
 
         if (image && withWindVectors)
         {
-            const auto data = SkiaUtilities::getRawDataFromImage(image);
-            if (!data.isEmpty())
+            auto data = SkiaUtilities::getRawDataFromImage(image);
+            if (!data.isEmpty() && !db->storeTileData(tileId, zoom, combinationSpec,
+                data.append(styleKey), minTimeOfRaster, currentTime))
             {
-                auto db = provider->getRasterTilesDatabase(combination);
-                if (db && db->isOpened())
-                {
-                    if (!db->storeTileData(tileId, zoom, dateTime, data, minTimeOfRaster, currentTime))
-                    {
-                        LogPrintf(LogSeverityLevel::Error,
-                            "Failed to store tile image of combined weather tile %dx%dx%d for time %lld",
-                                tileId.x, tileId.y, zoom, dateTime);
-                    }
-                }
+                LogPrintf(LogSeverityLevel::Error,
+                    "Failed to store tile image of combined weather tile %dx%dx%d for time %lld",
+                    tileId.x, tileId.y, zoom, dateTime);
             }
         }
 
@@ -1284,8 +1121,9 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
 
     QByteArray geoTileData;
 
-    const auto geoTileTime = provider->obtainGeoTile(
-        geoTileId, geoTileZoom, dateTime, geoTileData, false, localData, request->queryController);
+    const auto geoTileTime = provider->obtainGeoTile(source, geoTileId, geoTileZoom, dateTime, geoTileData, false, localData);
+    if (request->queryController && request->queryController->isAborted())
+        return nullptr;
     if (geoTileTime <= 0)
     {
         if (!cacheOnly)
@@ -1301,20 +1139,11 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
     {
         // Refresh timestamp in raster cache
         for (auto band : bands)
-        {
-            auto db = provider->getRasterTilesDatabase(band);
-            if (db && db->isOpened())
-                db->updateTileTimestamp(tileId, zoom, dateTime, currentTime);
-        }
-
+            db->updateTileTimestamp(tileId, zoom, rasterSpecification(dateTime, band), currentTime);
         if (withWindVectors)
-        {
-            auto db = provider->getRasterTilesDatabase(combination);
-            if (db && db->isOpened())
-                db->updateTileTimestamp(tileId, zoom, dateTime, currentTime);
-        }
+            db->updateTileTimestamp(tileId, zoom, combinationSpec, currentTime);
 
-        auto image = createTileImage(images, bands, withWindAnimation);
+        auto image = createTileImage(images, bands, bandSettings, withWindAnimation);
         if (image)
         {
             success = true;
@@ -1333,7 +1162,7 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
         request->tileId,
         request->zoom,
         missingBands,
-        provider->getBandSettings(),
+        bandSettings,
         provider->tileSize,
         provider->densityFactor,
         provider->projResourcesPath
@@ -1356,15 +1185,11 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
         const auto& bandImageDataEntry = itBandImageData.next();
         const auto& band = bandImageDataEntry.key();
         const auto& data = bandImageDataEntry.value();
-        auto db = provider->getRasterTilesDatabase(band);
-        if (db && db->isOpened())
+        if (db && !db->storeTileData(tileId, zoom, rasterSpecification(dateTime, band), data, geoTileTime, currentTime))
         {
-            if (!db->storeTileData(tileId, zoom, dateTime, data, geoTileTime, currentTime))
-            {
-                LogPrintf(LogSeverityLevel::Error,
-                    "Failed to store tile image of rasterized weather tile %dx%dx%d for time %lld",
-                          tileId.x, tileId.y, zoom, dateTime);
-            }
+            LogPrintf(LogSeverityLevel::Error,
+                "Failed to store tile image of rasterized weather tile %dx%dx%d for time %lld",
+                tileId.x, tileId.y, zoom, dateTime);
         }
     }
 
@@ -1392,7 +1217,7 @@ sk_sp<const SkImage> OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obta
     images.insert(rasterizedImages);
     if (!images.empty())
     {
-        auto image = createTileImage(images, bands, withWindAnimation);
+        auto image = createTileImage(images, bands, bandSettings, withWindAnimation);
         if (image)
             return image; // without "success" to initiate second reqiuest for a fresh data
         else
@@ -1477,7 +1302,8 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obtainContourTile()
     if (!provider)
         return;
 
-    const auto dateTime = AlignDateTime(request->dateTimeFirst, provider->getWeatherSource());
+    const auto source = provider->getStorageWeatherSource();
+    const auto dateTime = AlignDateTime(request->dateTimeFirst, source);
     TileId tileId = request->tileId;
     ZoomLevel zoom = request->zoom;
     auto bands = request->bands;
@@ -1524,8 +1350,7 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainTileTask::obtainContourTile()
     {
         geoTileId = tileId;
     }
-    if (provider->obtainGeoTile(
-        geoTileId, geoTileZoom, dateTime, geoTileData, false, localData, request->queryController) <= 0)
+    if (provider->obtainGeoTile(source, geoTileId, geoTileZoom, dateTime, geoTileData, false, localData) <= 0)
     {
         if (!localData)
             provider->unlockContourTile(tileId, zoom);
@@ -1650,6 +1475,7 @@ void OsmAnd::WeatherTileResourceProvider_P::DownloadGeoTileTask::run()
 
     ZoomLevel geoTileZoom = WeatherTileResourceProvider::getGeoTileZoom();
     QVector<TileId> geoTileIds = WeatherTileResourcesManager::generateGeoTileIds(topLeft, bottomRight, geoTileZoom);
+    const auto source = provider->getStorageWeatherSource();
     uint64_t downloadedTiles = 0;
     auto tilesCount = geoTileIds.size();
     for (const auto& tileId : constOf(geoTileIds))
@@ -1664,8 +1490,10 @@ void OsmAnd::WeatherTileResourceProvider_P::DownloadGeoTileTask::run()
         }
 
         QByteArray data;
-        bool res = provider->obtainGeoTile(tileId, geoTileZoom, dateTime, data,
-            request->forceDownload, localData, request->queryController) > 0;
+        const bool res = provider->obtainGeoTile(source, tileId, geoTileZoom, dateTime, data,
+            request->forceDownload, localData) > 0;
+        if (request->queryController && request->queryController->isAborted())
+            return;
 
         callback(res, ++downloadedTiles, tilesCount, nullptr);
     }
@@ -1673,26 +1501,15 @@ void OsmAnd::WeatherTileResourceProvider_P::DownloadGeoTileTask::run()
 
 OsmAnd::WeatherSource OsmAnd::WeatherTileResourceProvider_P::getWeatherSource() const
 {
+    QReadLocker locker(&_lock);
     return _weatherSource;
 }
 
 void OsmAnd::WeatherTileResourceProvider_P::setWeatherSource(const WeatherSource weatherSource)
 {
+    QWriteLocker locker(&_lock);
     _weatherSource = weatherSource;
     clearCachedValues();
-}
-
-QString OsmAnd::WeatherTileResourceProvider_P::getWeatherTilesUrlPrefix() const
-{
-    switch (_weatherSource)
-    {
-        case WeatherSource::GFS:
-            return GFS_WEATHER_TILES_URL_PREFIX;
-        case WeatherSource::ECMWF:
-            return ECMWF_WEATHER_TILES_URL_PREFIX;
-        default:
-            return GFS_WEATHER_TILES_URL_PREFIX;
-    }
 }
 
 QString OsmAnd::WeatherTileResourceProvider_P::getWeatherSourcePrefix(WeatherSource weatherSource) const
