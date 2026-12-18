@@ -35,6 +35,7 @@ namespace OsmAnd
             Q_DISABLE_COPY_AND_MOVE(ObtainValueTask);
         private:
             const std::weak_ptr<WeatherTileResourceProvider_P> _provider;
+            uint64_t _weatherSourceGeneration;
 
             Nullable<int> _priority;
         protected:
@@ -152,14 +153,16 @@ namespace OsmAnd
         QWaitCondition _waitUntilAnyContourTileIsProcessed;
 
         mutable QReadWriteLock _cachedValuesLock;
+        uint64_t _weatherSourceGeneration = 0;
         PointI _cachedValuesPoint31;
         ZoomLevel _cachedValuesZoom;
         QString _cachedValuesDateTimeStr;
         QList<double> _cachedValues;
         
-        bool getCachedValues(const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, QList<double>& values);
-        void setCachedValues(const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, const QList<double>& values);
-        void clearCachedValues();
+        bool getCachedValues(uint64_t generation, const PointI point31, const ZoomLevel zoom,
+                             const QString& dateTimeStr, QList<double>& values);
+        void setCachedValues(uint64_t generation, const PointI point31, const ZoomLevel zoom,
+                             const QString& dateTimeStr, const QList<double>& values);
 
         bool isEmpty();
 
