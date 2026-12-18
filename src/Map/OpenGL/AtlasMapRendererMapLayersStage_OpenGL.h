@@ -203,6 +203,7 @@ namespace OsmAnd
                     GLlocation secondaryGridTileBot;
                     GLlocation tileCoordsOffset;
                     GLlocation elevation_scale;
+                    GLlocation displacementScale;
                     GLlocation elevation_dataSampler;
 
                     // Per-tile-per-layer data
