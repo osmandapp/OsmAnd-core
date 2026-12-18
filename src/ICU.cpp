@@ -643,6 +643,24 @@ OSMAND_CORE_API QString OSMAND_CORE_CALL OsmAnd::ICU::transliterateToLatinForReg
     return transliterateToLatin(output);
 }
 
+namespace
+{
+    const QStringList noFallbackLanguages;
+    const QStringList chineseFallbackLanguages = { QStringLiteral("zh-hans"), QStringLiteral("zh-hant") };
+    const QStringList chineseVariantFallbackLanguages = { QStringLiteral("zh") };
+}
+
+OSMAND_CORE_API const QStringList& OSMAND_CORE_CALL OsmAnd::ICU::getFallbackLanguages(const QString& lang)
+{
+    if (!lang.startsWith(QLatin1String("zh")))
+        return noFallbackLanguages;
+    if (lang.length() == 2)
+        return chineseFallbackLanguages;
+    if (lang == QLatin1String("zh-hans") || lang == QLatin1String("zh-hant"))
+        return chineseVariantFallbackLanguages;
+    return noFallbackLanguages;
+}
+
 OSMAND_CORE_API QVector<int> OSMAND_CORE_CALL OsmAnd::ICU::getTextWrapping(
     const QString& input,
     const int maxCharsPerLine,

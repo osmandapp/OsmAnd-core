@@ -1873,6 +1873,18 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
     const auto citLocalizedNameRuleId = attributeMapping->localizedNameAttributes.constFind(&localeLanguageId);
     if (citLocalizedNameRuleId != attributeMapping->localizedNameAttributes.cend())
         localizedNameRuleId = *citLocalizedNameRuleId;
+    if (!captions.contains(localizedNameRuleId))
+    {
+        for (const auto& fallbackLanguageId : ICU::getFallbackLanguages(localeLanguageId))
+        {
+            const auto citFallbackRuleId = attributeMapping->localizedNameAttributes.constFind(&fallbackLanguageId);
+            if (citFallbackRuleId != attributeMapping->localizedNameAttributes.cend() && captions.contains(*citFallbackRuleId))
+            {
+                localizedNameRuleId = *citFallbackRuleId;
+                break;
+            }
+        }
+    }
 
     // Region of the map the object comes from, for its country transliteration rules
     QString region;
