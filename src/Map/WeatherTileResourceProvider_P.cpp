@@ -288,6 +288,7 @@ std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::WeatherTileResourceProvider_
             db->enableTileTimeSupport();
             db->enableTileTimestampSupport();
         }
+        db->setSizeLimit(256ull * 1024 * 1024);
         return db;
     }
     return nullptr;

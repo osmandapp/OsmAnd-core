@@ -207,6 +207,18 @@ bool OsmAnd::TileSqliteDatabase_P::isOnlineTileSource() const
     return false;
 }
 
+uint64_t OsmAnd::TileSqliteDatabase_P::getSizeLimit() const
+{
+    QReadLocker lock(&_lock);
+    return _sizeLimit;
+}
+
+void OsmAnd::TileSqliteDatabase_P::setSizeLimit(uint64_t maxBytes)
+{
+    QWriteLocker lock(&_lock);
+    _sizeLimit = maxBytes;
+}
+
 int OsmAnd::TileSqliteDatabase_P::getInvertedZoomValue() const
 {
     int invertedZoomValue;
@@ -780,7 +792,7 @@ bool OsmAnd::TileSqliteDatabase_P::recomputeMinMaxZoom()
             return false;
         }
 
-        if (res > 0)
+        if (res > 0 && sqlite3_column_type(statement.get(), 0) != SQLITE_NULL)
         {
             bool ok = false;
 
@@ -811,18 +823,14 @@ bool OsmAnd::TileSqliteDatabase_P::recomputeMinMaxZoom()
         return false;
     }
     
+    if (meta.getMinZoom() == minZoom && meta.getMaxZoom() == maxZoom)
+        return true;
+
+    // Metadata uses database zooms. Let the getters convert them to map zooms
+    // after storeMeta() invalidates the cache (BigPlanet inverts the range).
     meta.setMinZoom(minZoom);
     meta.setMaxZoom(maxZoom);
-    
-    if (!storeMeta(meta))
-    {
-        return false;
-    }
-    
-    _cachedMinZoom.storeRelease(minZoom);
-    _cachedMaxZoom.storeRelease(maxZoom);
-    
-    return true;
+    return storeMeta(meta);
 }
 
 OsmAnd::AreaI OsmAnd::TileSqliteDatabase_P::getBBox31() const
@@ -869,7 +877,7 @@ bool OsmAnd::TileSqliteDatabase_P::recomputeBBox31(ZoomLevel zoom, AreaI* pOutBB
             return false;
         }
 
-        if (res > 0)
+        if (res > 0 && sqlite3_column_type(statement.get(), 0) != SQLITE_NULL)
         {
             bool ok = false;
 
@@ -973,6 +981,8 @@ bool OsmAnd::TileSqliteDatabase_P::recomputeBBoxes31(
             return false;
         }
 
+        if (res > 0 && sqlite3_column_type(statement.get(), 0) == SQLITE_NULL)
+            res = 0;
         if (res > 0)
         {
             bool ok = false;
@@ -1914,6 +1924,53 @@ bool OsmAnd::TileSqliteDatabase_P::obtainTileData(
     return false;
 }
 
+bool OsmAnd::TileSqliteDatabase_P::storeTileLocked(
+    const std::shared_ptr<sqlite3_stmt>& statement, bool timeSupported, bool& removed)
+{
+    if (_sizeLimit == 0)
+        return stepStatement(statement) >= 0;
+
+    // A limited write must not commit if its eviction fails.
+    if (!execStatement(_database, QStringLiteral("BEGIN IMMEDIATE")))
+        return false;
+    if (stepStatement(statement) >= 0 && enforceSizeLimitLocked(timeSupported, removed)
+        && execStatement(_database, QStringLiteral("COMMIT")))
+        return true;
+    execStatement(_database, QStringLiteral("ROLLBACK"));
+    return false;
+}
+
+bool OsmAnd::TileSqliteDatabase_P::enforceSizeLimitLocked(bool timeSupported, bool& removed)
+{
+    const TrimLimits limits(_sizeLimit);
+    // Live pages include indexes and overhead. Only scan the payloads if
+    // this upper bound exceeds the eviction threshold.
+    auto pages = prepareStatement(_database, QStringLiteral(
+        "SELECT (page_count - freelist_count) * page_size "
+        "FROM pragma_page_count, pragma_freelist_count, pragma_page_size"));
+    if (pages && stepStatement(pages) > 0 && readStatementValue(pages, 0).toULongLong() <= limits.thresholdBytes)
+        return true;
+    pages.reset();
+
+    const bool raster = execStatement(_database,
+        QStringLiteral("SELECT primitives, cache_key FROM tiles LIMIT 0"), true);
+    const auto order = timeSupported ? QStringLiteral("time, rowid") : QStringLiteral("rowid");
+    return trimTilesLocked(limits, order, raster, removed);
+}
+
+void OsmAnd::TileSqliteDatabase_P::refreshBoundsAfterStore(ZoomLevel zoom, bool removed, bool updateTileBounds)
+{
+    if (removed && _updateBoundsAfterEviction)
+    {
+        refreshBoundsAfterEviction();
+        return;
+    }
+    if (zoom < getMinZoom() || zoom > getMaxZoom())
+        recomputeMinMaxZoom();
+    if (updateTileBounds)
+        recomputeBBox31(zoom);
+}
+
 bool OsmAnd::TileSqliteDatabase_P::storeTileData(
     OsmAnd::TileId tileId,
     OsmAnd::ZoomLevel zoom,
@@ -1929,6 +1986,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
     int invertedZoomValue = getInvertedZoomValue();
 
     const auto timeSupported = isTileTimeSupported();
+    bool removed = false;
 
     {
         QWriteLocker scopedLocker(&_lock);
@@ -1969,7 +2027,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
             return false;
         }
         
-        if (stepStatement(statement) < 0)
+        if (!storeTileLocked(statement, timeSupported, removed))
         {
             LogPrintf(
                 LogSeverityLevel::Error,
@@ -1982,12 +2040,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
         }
     }
 
-    if (zoom < getMinZoom() || zoom > getMaxZoom())
-    {
-        recomputeMinMaxZoom();
-    }
-    recomputeBBox31(zoom);
-
+    refreshBoundsAfterStore(zoom, removed, true);
     return true;
 }
 
@@ -2020,6 +2073,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
     const auto timestampSupported = isTileTimestampSupported();
 
     const auto valueRangeSupported = isTileValueRangeSupported();
+    bool removed = false;
 
     {
         QWriteLocker scopedLocker(&_lock);
@@ -2130,7 +2184,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
             return false;
         }
         
-        if (stepStatement(statement) < 0)
+        if (!storeTileLocked(statement, timeSupported, removed))
         {
             LogPrintf(
                 LogSeverityLevel::Error,
@@ -2144,13 +2198,7 @@ bool OsmAnd::TileSqliteDatabase_P::storeTileData(
         }
     }
 
-    if (zoom < getMinZoom() || zoom > getMaxZoom())
-    {
-        recomputeMinMaxZoom();
-    }
-    if (updateTileBounds)
-        recomputeBBox31(zoom);
-
+    refreshBoundsAfterStore(zoom, removed, updateTileBounds);
     return true;
 }
 
@@ -2652,11 +2700,55 @@ bool OsmAnd::TileSqliteDatabase_P::removePreviousTilesData(int64_t specification
     return true;
 }
 
-bool OsmAnd::TileSqliteDatabase_P::trimToSize(
-    uint64_t maxBytes, uint64_t targetBytes, uint64_t checkIntervalBytes /* = 0 */)
+bool OsmAnd::TileSqliteDatabase_P::trimTilesLocked(
+    const TrimLimits& limits, const QString& order,
+    bool raster, bool& removed, bool updateRasterSize)
 {
-    if (!isOpened() || targetBytes > maxBytes)
+    const auto bytes = raster
+        ? QStringLiteral("COALESCE(length(image),0) + COALESCE(length(primitives),0)"
+            " + COALESCE(length(cache_key),0)")
+        : QStringLiteral("COALESCE(length(image),0)");
+    auto total = prepareStatement(_database,
+        QStringLiteral("SELECT COALESCE(SUM(%1), 0) FROM tiles").arg(bytes));
+    if (!total || stepStatement(total) <= 0)
         return false;
+    auto size = readStatementValue(total, 0).toULongLong();
+    total.reset();
+    if (size > limits.thresholdBytes)
+    {
+        auto victims = prepareStatement(_database, QStringLiteral("SELECT rowid, %1 FROM tiles ORDER BY ")
+            .arg(bytes) + order);
+        if (!victims)
+            return false;
+        QStringList rows;
+        while (size > limits.targetBytes)
+        {
+            if (stepStatement(victims) <= 0)
+                return false;
+            rows.append(QString::number(readStatementValue(victims, 0).toLongLong()));
+            size -= qMin(size, readStatementValue(victims, 1).toULongLong());
+        }
+        victims.reset();
+        // Keep SQL statements bounded even for caches containing many tiny tiles.
+        for (int i = 0; i < rows.size(); i += 256)
+        {
+            const auto batch = rows.mid(i, 256);
+            if (!execStatement(_database, QStringLiteral("DELETE FROM tiles WHERE rowid IN (%1)")
+                .arg(batch.join(QStringLiteral(",")))) || sqlite3_changes(_database.get()) != batch.size())
+                return false;
+        }
+        removed = true;
+    }
+    return !updateRasterSize || execStatement(_database,
+        QStringLiteral("UPDATE raster_tile_size SET size=%1,added=0 WHERE id=1").arg(size));
+}
+
+bool OsmAnd::TileSqliteDatabase_P::trimToSize(
+    uint64_t maxBytes, uint64_t checkIntervalBytes /* = 0 */)
+{
+    if (!isOpened())
+        return false;
+    const TrimLimits limits(maxBytes);
     const auto order = isTileTimestampSupported() ? QStringLiteral("timestamp, rowid")
         : (isTileTimeSupported() ? QStringLiteral("time, rowid") : QStringLiteral("rowid"));
     bool removed = false;
@@ -2664,10 +2756,6 @@ bool OsmAnd::TileSqliteDatabase_P::trimToSize(
         QWriteLocker lock(&_lock);
         const bool raster = execStatement(_database,
             QStringLiteral("SELECT primitives, cache_key FROM tiles LIMIT 0"), true);
-        const auto bytes = raster
-            ? QStringLiteral("COALESCE(length(image),0) + COALESCE(length(primitives),0)"
-                " + COALESCE(length(cache_key),0)")
-            : QStringLiteral("COALESCE(length(image),0)");
         bool tracked = false;
         if (raster)
         {
@@ -2679,8 +2767,8 @@ bool OsmAnd::TileSqliteDatabase_P::trimToSize(
             {
                 const auto size = sqlite3_column_int64(accounting.get(), 0);
                 const auto added = sqlite3_column_int64(accounting.get(), 1);
-                if (size >= 0 && added >= 0 && uint64_t(size) <= maxBytes
-                    && (uint64_t(added) <= maxBytes - uint64_t(size)
+                if (size >= 0 && added >= 0 && uint64_t(size) <= limits.thresholdBytes
+                    && (uint64_t(added) <= limits.thresholdBytes - uint64_t(size)
                         || uint64_t(added) < checkIntervalBytes))
                     return true;
             }
@@ -2689,41 +2777,8 @@ bool OsmAnd::TileSqliteDatabase_P::trimToSize(
         // eviction, so concurrent connections cannot lose newly accounted writes.
         if (!execStatement(_database, QStringLiteral("BEGIN IMMEDIATE")))
             return false;
-        const bool trimmed = [&]()
-        {
-            auto total = prepareStatement(_database,
-                QStringLiteral("SELECT COALESCE(SUM(%1), 0) FROM tiles").arg(bytes));
-            if (!total || stepStatement(total) <= 0)
-                return false;
-            auto size = readStatementValue(total, 0).toULongLong();
-            total.reset();
-            if (size > maxBytes)
-            {
-                auto victims = prepareStatement(_database, QStringLiteral("SELECT rowid, %1 FROM tiles ORDER BY ")
-                    .arg(bytes) + (raster ? QStringLiteral("weight, rowid") : order));
-                if (!victims)
-                    return false;
-                QStringList rows;
-                while (size > targetBytes)
-                {
-                    if (stepStatement(victims) <= 0)
-                        return false;
-                    rows.append(QString::number(readStatementValue(victims, 0).toLongLong()));
-                    size -= qMin(size, readStatementValue(victims, 1).toULongLong());
-                }
-                victims.reset();
-                // Keep SQL statements bounded even for caches containing many tiny tiles.
-                for (int i = 0; i < rows.size(); i += 256)
-                {
-                    if (!execStatement(_database, QStringLiteral("DELETE FROM tiles WHERE rowid IN (%1)")
-                        .arg(rows.mid(i, 256).join(QStringLiteral(",")))))
-                        return false;
-                }
-                removed = true;
-            }
-            return !tracked || execStatement(_database,
-                QStringLiteral("UPDATE raster_tile_size SET size=%1,added=0 WHERE id=1").arg(size));
-        }();
+        const bool trimmed = trimTilesLocked(limits,
+            raster ? QStringLiteral("weight, rowid") : order, raster, removed, tracked);
         if (!trimmed || !execStatement(_database, QStringLiteral("COMMIT")))
         {
             execStatement(_database, QStringLiteral("ROLLBACK"));
