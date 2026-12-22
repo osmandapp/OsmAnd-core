@@ -2945,7 +2945,6 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
         projectFromWorldToScreen(symbolPathData);
     }
 
-    // Place text beside the path
     if (onPathMapSymbol->sideOffset != 0.0f)
     {
         symbolPathData.pathInWorld = shiftPathSideways(
@@ -4104,7 +4103,6 @@ QVector<glm::vec2> OsmAnd::AtlasMapRendererSymbolsStage::shiftPathSideways(
     const QVector<glm::vec2>& path,
     const float offset) const
 {
-    // Zero-length segments have no direction
     QVector<glm::vec2> points;
     for (const auto& point : constOf(path))
     {
@@ -4125,7 +4123,6 @@ QVector<glm::vec2> OsmAnd::AtlasMapRendererSymbolsStage::shiftPathSideways(
         length += vectorLength;
     }
 
-    // Shift points along the normal, averaged on turns. Y goes down in world coordinates, so left is (y, -x)
     QVector<glm::vec2> result(count);
     for (auto idx = 0; idx < count; idx++)
     {
@@ -4135,7 +4132,6 @@ QVector<glm::vec2> OsmAnd::AtlasMapRendererSymbolsStage::shiftPathSideways(
         result[idx] = points[idx] + glm::vec2(normalSource.y, -normalSource.x) * offset;
     }
 
-    // Text has to fit and to stay in the middle: compensate the length changed on turns equally on both ends
     auto shiftedLength = 0.0f;
     for (auto idx = 0; idx < count - 1; idx++)
         shiftedLength += glm::distance(result[idx], result[idx + 1]);

@@ -214,7 +214,6 @@ namespace OsmAnd
                 Top,
                 Default,
                 BottomAdditional,
-                // Only for on-path text: beside the path, on the given side of its direction
                 Left,
                 Right
             };

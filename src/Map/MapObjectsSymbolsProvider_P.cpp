@@ -27,7 +27,6 @@
 
 #define BLOCK_LENGTH_COEFF 4.0f / 3.0f
 
-// Gap in dp between the path and the text placed beside it
 #define SIDE_TEXT_GAP 1.5f
 
 OsmAnd::MapObjectsSymbolsProvider_P::MapObjectsSymbolsProvider_P(MapObjectsSymbolsProvider* owner_)
@@ -367,7 +366,6 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
             //}
             //////////////////////////////////////////////////////////////////////////
 
-            // Texts on the opposite sides of the path are placed at the same pin-point
             const auto sharesPinPointWithPrevious =
                 [group](const int symbolIndex) -> bool
                 {
@@ -629,7 +627,6 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
         if (onPathTextSymbols.isEmpty())
             continue;
 
-        // Two on-path texts are expected only on the opposite sides of the path (names of both areas along a boundary)
         const auto isSideText =
             [](const std::shared_ptr<const MapPrimitiviser::TextSymbol>& textSymbol) -> bool
             {
@@ -641,7 +638,6 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
 
         const std::shared_ptr<СombinedPath> combinedPath(new СombinedPath(bbox31, mapObject, divisor31ToPixels));
 
-        // Paths are attached only end to start, so sides stay the same after combining
         QStringList keyParts;
         for (const auto& onPathTextSymbol : constOf(onPathTextSymbols))
         {

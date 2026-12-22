@@ -425,7 +425,6 @@ namespace OsmAnd
 
         glm::vec2 computePathDirection(const QVector<glm::vec2>& path) const;
 
-        // Positive offset is to the left of the path direction. Length of the path is kept
         QVector<glm::vec2> shiftPathSideways(const QVector<glm::vec2>& path, const float offset) const;
 
         static bool shouldInvertGlyphs(

@@ -38,7 +38,6 @@ namespace OsmAnd
 
         QVector<float> glyphsWidth;
         TextTopSide textTopSide;
-        // Distance in pixels from the path to the middle of the text: positive is left of the path direction
         float sideOffset;
         std::shared_ptr< const QVector<PointI> > shareablePath31;
         PinPoint pinPointOnPath;
