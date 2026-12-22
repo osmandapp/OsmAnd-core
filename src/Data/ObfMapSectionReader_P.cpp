@@ -1002,9 +1002,6 @@ void OsmAnd::ObfMapSectionReader_P::readMapObject(
 
                 cis->PopLimit(oldLimit);
 
-                if (tgn == OBF::MapData::kTypesFieldNumber && length > 0 && attributeIds.isEmpty())
-                    isPresent = false;
-
                 if (isPresent)
                     attributeIds.squeeze();
                 else
