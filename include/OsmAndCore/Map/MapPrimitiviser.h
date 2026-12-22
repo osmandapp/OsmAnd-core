@@ -213,7 +213,10 @@ namespace OsmAnd
             {
                 Top,
                 Default,
-                BottomAdditional
+                BottomAdditional,
+                // Only for on-path text: beside the path, on the given side of its direction
+                Left,
+                Right
             };
         private:
         protected:

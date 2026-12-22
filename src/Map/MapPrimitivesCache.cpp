@@ -762,12 +762,12 @@ bool OsmAnd::MapPrimitivesCache::deserialize(
                     text->baseValue = r.str(); text->value = r.str(); const auto language = r.i32();
                     require(language >= -1 && language <= 1); text->languageId = static_cast<LanguageId>(language);
                     text->drawOnPath = r.boolean(); text->topSide = r.str(); const auto placement = r.i32();
-                    require(placement >= 0 && placement <= 2);
+                    require(placement >= 0 && placement <= 4);
                     text->placement = static_cast<MP::TextSymbol::Placement>(placement);
                     for (auto c = r.count(4); c > 0; --c)
                     {
                         const auto v = r.u32();
-                        require(v <= 2);
+                        require(v <= 4);
                         text->additionalPlacements.push_back(static_cast<MP::TextSymbol::Placement>(v));
                     }
                     text->verticalOffset = r.i32(); text->color.argb = r.u32(); text->size = r.i32();

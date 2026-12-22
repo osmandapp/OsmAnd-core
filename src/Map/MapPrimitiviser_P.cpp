@@ -2290,6 +2290,15 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveTexts(
             evaluationResult.getBooleanValue(env->styleBuiltinValueDefs->id_OUTPUT_TEXT_ON_PATH, text->drawOnPath);
             evaluationResult.getStringValue(env->styleBuiltinValueDefs->id_OUTPUT_TEXT_TOP_SIDE, text->topSide);
             text->drawAlongPath = !text->drawOnPath;
+
+            QString pathPlacement;
+            if (text->drawOnPath
+                && evaluationResult.getStringValue(env->styleBuiltinValueDefs->id_OUTPUT_TEXT_PLACEMENT, pathPlacement))
+            {
+                const auto parsedPlacement = TextSymbol::placementFromString(pathPlacement);
+                if (parsedPlacement == TextSymbol::Placement::Left || parsedPlacement == TextSymbol::Placement::Right)
+                    text->placement = parsedPlacement;
+            }
         }
 
         // By default, text order is treated as 100
