@@ -322,9 +322,11 @@ void Map3DObjectsTiledProvider_P::filterBuildings(
                     {
                         if (building.heightFound || building.levelsFound)
                         {
+                            const auto height = building.height > building.roofHeight
+                                ? building.height - building.roofHeight : building.height;
                             if ((building.heightFound || !buildingPart.levelsFound
-                                ? buildingPart.height < building.height - building.roofHeight + MAX_HEIGHT_DELTA
-                                && buildingPart.minHeight < building.height - building.roofHeight - MAX_HEIGHT_DELTA
+                                ? buildingPart.height < height + MAX_HEIGHT_DELTA
+                                && buildingPart.minHeight < height - MAX_HEIGHT_DELTA
                                 : buildingPart.levels <= building.levels
                                 && buildingPart.minLevels < building.levels)
                                 && buildingPart.minHeight > building.minHeight - MAX_HEIGHT_DELTA)
@@ -665,8 +667,8 @@ void Map3DObjectsTiledProvider_P::collectFromPolygons(
     if (!sourceObject || sourceObject->points31.size() < 3)
         return;
 
-        // TODO: only "building" tag should be checked here!
-        if (sourceObject->containsTag(QStringLiteral("building"))
+    // TODO: only "building" tag should be checked here!
+    if (sourceObject->containsTag(QStringLiteral("building"))
         || sourceObject->containsAttribute(QStringLiteral("man_made"), QStringLiteral("tower")))
     {
         const auto layer = QStringLiteral("layer");
