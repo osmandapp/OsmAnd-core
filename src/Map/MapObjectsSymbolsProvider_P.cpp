@@ -27,6 +27,8 @@
 
 #define BLOCK_LENGTH_COEFF 4.0f / 3.0f
 
+#define SIDE_TEXT_GAP 1.5f
+
 OsmAnd::MapObjectsSymbolsProvider_P::MapObjectsSymbolsProvider_P(MapObjectsSymbolsProvider* owner_)
     : owner(owner_)
 {
@@ -245,6 +247,8 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
         if (areaIndex >= 0)
             mapObject->stopReadingArea(areaIndex);
 
+        const auto& env = owner->primitivesProvider->primitiviser->environment;
+
         // Convert all symbols inside group
         bool hasAtLeastOneOnPath = false;
         bool hasAtLeastOneAlongPathBillboard = false;
@@ -319,6 +323,12 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                         onPathSymbol->textTopSide = OnPathRasterMapSymbol::TextTopSide::Left;
                     else if (textSymbol->topSide == QLatin1String("right"))
                         onPathSymbol->textTopSide = OnPathRasterMapSymbol::TextTopSide::Right;
+
+                    const auto sideOffset = onPathSymbol->size.y / 2.0f + SIDE_TEXT_GAP * env->displayDensityFactor;
+                    if (textSymbol->placement == MapPrimitiviser::TextSymbol::Placement::Left)
+                        onPathSymbol->sideOffset = sideOffset;
+                    else if (textSymbol->placement == MapPrimitiviser::TextSymbol::Placement::Right)
+                        onPathSymbol->sideOffset = -sideOffset;
                 }
                 for (const auto& intersectsWithClass : constOf(rasterizedOnPathSymbol->primitiveSymbol->intersectsWith))
                 {
@@ -356,11 +366,25 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
             //}
             //////////////////////////////////////////////////////////////////////////
 
+            const auto sharesPinPointWithPrevious =
+                [group](const int symbolIndex) -> bool
+                {
+                    if (symbolIndex == 0)
+                        return false;
+                    const auto previous = std::dynamic_pointer_cast<OnPathRasterMapSymbol>(group->symbols[symbolIndex - 1]);
+                    const auto current = std::dynamic_pointer_cast<OnPathRasterMapSymbol>(group->symbols[symbolIndex]);
+                    return previous && current && previous->sideOffset * current->sideOffset < 0.0f;
+                };
+            auto pairsCount = 0;
+            for (int symbolIndex = 1; symbolIndex < group->symbols.size(); symbolIndex++)
+                pairsCount += sharesPinPointWithPrevious(symbolIndex) ? 1 : 0;
+
             // Compose list of symbols to compute pin-points for
             QVector<float> symbolsWidthsInPixels(group->symbols.size());
             auto pSymbolWidthInPixels = symbolsWidthsInPixels.data();
-            for (const auto& symbol : constOf(group->symbols))
+            for (int symbolIndex = 0; symbolIndex < group->symbols.size(); symbolIndex++)
             {
+                const auto& symbol = group->symbols[symbolIndex];
                 if (const auto billboardSymbol = std::dynamic_pointer_cast<BillboardRasterMapSymbol>(symbol))
                 {
                     if (!billboardSymbol->drawAlongPath)
@@ -372,11 +396,15 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                 }
                 else if (const auto onPathSymbol = std::dynamic_pointer_cast<OnPathRasterMapSymbol>(symbol))
                 {
-                    *(pSymbolWidthInPixels++) = static_cast<float>(onPathSymbol->size.x);
+                    const auto symbolWidth = static_cast<float>(onPathSymbol->size.x);
+                    if (sharesPinPointWithPrevious(symbolIndex))
+                        *(pSymbolWidthInPixels - 1) = qMax(*(pSymbolWidthInPixels - 1), symbolWidth);
+                    else
+                        *(pSymbolWidthInPixels++) = symbolWidth;
                 }
             }
+            symbolsWidthsInPixels.resize(symbolsWidthsInPixels.size() - pairsCount);
 
-            const auto& env = owner->primitivesProvider->primitiviser->environment;
             // Temp fix to avoid intersections of street names vs road shields on map
             const auto symbolSpacingInPixels = env->getDefaultSymbolPathSpacing() * 20;
 
@@ -399,7 +427,7 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
 
             float actualBlockLengthInPixels;
             float actualBlockSpacingInPixels;
-            if (computedPinPoints.size() >= group->symbols.size())
+            if (computedPinPoints.size() >= symbolsWidthsInPixels.size())
             {
                 actualBlockLengthInPixels = completeBlockLengthInPixels;
                 actualBlockSpacingInPixels = completeBlockSpacingInPixels;
@@ -423,16 +451,19 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                 std::shared_ptr<MapSymbolsGroup::AdditionalInstance> additionalGroupInstance(
                     new MapSymbolsGroup::AdditionalInstance(group));
                     
-                for (int symbolIndex = 0; symbolIndex < group->symbols.size(); symbolIndex++)
+                for (int symbolIndex = 0, widthIndex = -1; symbolIndex < group->symbols.size(); symbolIndex++)
                 {
                     const auto& symbol = group->symbols[symbolIndex];
-                    const auto symbolWidthInPixels = symbolsWidthsInPixels[symbolIndex];
+                    const auto sharesPinPoint = widthIndex >= 0 && sharesPinPointWithPrevious(symbolIndex);
+                    if (!sharesPinPoint)
+                        widthIndex++;
+                    const auto symbolWidthInPixels = symbolsWidthsInPixels[widthIndex];
                     const auto symbolMinDistance = actualBlockSpacingInPixels + actualBlockLengthInPixels - symbolWidthInPixels;
 
                     // Stop in case no more pin-points left
-                    if (citComputedPinPoint == citComputedPinPointsEnd)
+                    if (!sharesPinPoint && citComputedPinPoint == citComputedPinPointsEnd)
                         break;
-                    const auto& computedPinPoint = *(citComputedPinPoint++);
+                    const auto& computedPinPoint = sharesPinPoint ? *(citComputedPinPoint - 1) : *(citComputedPinPoint++);
 
                     // Reject symbol with pin-point outside of bbox
                     if (!bbox31.contains(computedPinPoint.point31))
@@ -596,14 +627,27 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
         if (onPathTextSymbols.isEmpty())
             continue;
 
-        // There shouldn't be two or more on-path text symbols in group. But if so, skip
-        if (onPathTextSymbols.size() >= 2) 
+        const auto isSideText =
+            [](const std::shared_ptr<const MapPrimitiviser::TextSymbol>& textSymbol) -> bool
+            {
+                return textSymbol->placement == MapPrimitiviser::TextSymbol::Placement::Left
+                    || textSymbol->placement == MapPrimitiviser::TextSymbol::Placement::Right;
+            };
+        if (onPathTextSymbols.size() >= 2 && !std::all_of(onPathTextSymbols.cbegin(), onPathTextSymbols.cend(), isSideText))
             continue;
 
         const std::shared_ptr<СombinedPath> combinedPath(new СombinedPath(bbox31, mapObject, divisor31ToPixels));
 
-        const auto& onPathTextSymbol = onPathTextSymbols.front();
-        const QString key = onPathTextSymbol->value + QString::number(onPathTextSymbol->order);
+        QStringList keyParts;
+        for (const auto& onPathTextSymbol : constOf(onPathTextSymbols))
+        {
+            auto keyPart = onPathTextSymbol->value + QString::number(onPathTextSymbol->order);
+            if (isSideText(onPathTextSymbol))
+                keyPart += QLatin1Char('|') + QString::number(static_cast<int>(onPathTextSymbol->placement));
+            keyParts.push_back(keyPart);
+        }
+        keyParts.sort();
+        const QString key = keyParts.join(QLatin1Char('\n'));
         const auto itCombinedSymbolPathList = combinedPathsMap.find(key);
 
         if (itCombinedSymbolPathList == combinedPathsMap.end())

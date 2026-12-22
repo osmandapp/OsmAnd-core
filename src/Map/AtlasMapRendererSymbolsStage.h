@@ -425,6 +425,8 @@ namespace OsmAnd
 
         glm::vec2 computePathDirection(const QVector<glm::vec2>& path) const;
 
+        QVector<glm::vec2> shiftPathSideways(const QVector<glm::vec2>& path, const float offset) const;
+
         static bool shouldInvertGlyphs(
             const glm::vec2& directionOnScreen,
             const OnPathRasterMapSymbol::TextTopSide textTopSide);

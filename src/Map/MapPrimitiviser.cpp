@@ -331,6 +331,10 @@ OsmAnd::MapPrimitiviser::TextSymbol::Placement OsmAnd::MapPrimitiviser::TextSymb
         return Placement::Top;
     else if (placement == QLatin1String("additionalBottom"))
         return Placement::BottomAdditional;
+    else if (placement == QLatin1String("left"))
+        return Placement::Left;
+    else if (placement == QLatin1String("right"))
+        return Placement::Right;
     else
         return Placement::Default;
 }

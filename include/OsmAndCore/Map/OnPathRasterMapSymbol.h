@@ -38,6 +38,7 @@ namespace OsmAnd
 
         QVector<float> glyphsWidth;
         TextTopSide textTopSide;
+        float sideOffset;
         std::shared_ptr< const QVector<PointI> > shareablePath31;
         PinPoint pinPointOnPath;
 

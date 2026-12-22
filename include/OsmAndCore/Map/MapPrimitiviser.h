@@ -213,7 +213,9 @@ namespace OsmAnd
             {
                 Top,
                 Default,
-                BottomAdditional
+                BottomAdditional,
+                Left,
+                Right
             };
         private:
         protected:

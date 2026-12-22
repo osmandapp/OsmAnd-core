@@ -2945,6 +2945,13 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
         projectFromWorldToScreen(symbolPathData);
     }
 
+    if (onPathMapSymbol->sideOffset != 0.0f)
+    {
+        symbolPathData.pathInWorld = shiftPathSideways(
+            symbolPathData.pathInWorld, onPathMapSymbol->sideOffset * pathPixelSizeInWorld);
+        projectFromWorldToScreen(symbolPathData);
+    }
+
     const auto directionInWorld = computePathDirection(symbolPathData.pathInWorld);
     const auto directionOnScreen = computePathDirection(symbolPathData.pathOnScreen);
 
@@ -4090,6 +4097,53 @@ glm::vec2 OsmAnd::AtlasMapRendererSymbolsStage::computePathDirection(const QVect
     const auto pathEnd = path[path.size() - 1];
 
     return glm::normalize(pathEnd - pathStart);
+}
+
+QVector<glm::vec2> OsmAnd::AtlasMapRendererSymbolsStage::shiftPathSideways(
+    const QVector<glm::vec2>& path,
+    const float offset) const
+{
+    QVector<glm::vec2> points;
+    for (const auto& point : constOf(path))
+    {
+        if (points.isEmpty() || glm::distance(points.last(), point) > 0.0f)
+            points.push_back(point);
+    }
+    const auto count = points.size();
+    if (count < 2)
+        return path;
+
+    QVector<glm::vec2> directions(count - 1);
+    auto length = 0.0f;
+    for (auto idx = 0; idx < count - 1; idx++)
+    {
+        const auto vector = points[idx + 1] - points[idx];
+        const auto vectorLength = glm::length(vector);
+        directions[idx] = vector / vectorLength;
+        length += vectorLength;
+    }
+
+    QVector<glm::vec2> result(count);
+    for (auto idx = 0; idx < count; idx++)
+    {
+        const auto direction = directions[qMax(idx - 1, 0)] + directions[qMin(idx, count - 2)];
+        const auto directionLength = glm::length(direction);
+        const auto normalSource = directionLength > 0.0f ? direction / directionLength : directions[qMin(idx, count - 2)];
+        result[idx] = points[idx] + glm::vec2(normalSource.y, -normalSource.x) * offset;
+    }
+
+    auto shiftedLength = 0.0f;
+    for (auto idx = 0; idx < count - 1; idx++)
+        shiftedLength += glm::distance(result[idx], result[idx + 1]);
+    const auto endExtension = (length - shiftedLength) / 2.0f;
+    const auto firstLength = glm::distance(result[0], result[1]);
+    if (firstLength + endExtension > 0.0f)
+        result[0] -= directions.first() * endExtension;
+    const auto lastLength = glm::distance(result[count - 2], result[count - 1]);
+    if (lastLength + endExtension > 0.0f)
+        result[count - 1] += directions.last() * endExtension;
+
+    return result;
 }
 
 double OsmAnd::AtlasMapRendererSymbolsStage::computeDistanceFromCameraToPath(
