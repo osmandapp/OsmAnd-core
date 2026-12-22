@@ -811,10 +811,13 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
 
     glm::vec4 colorVec(color.r, color.g, color.b, 0.0f);
 
+    const auto wallTag = QStringLiteral("wall");
+    const bool withWalls = sourceObject->getResolvedAttribute(QStringRef(&wallTag)) != QStringLiteral("no");
+
     QList<PassagePrimitive*> passages;
     if (minHeight > 0.0f)
         baseTerrainHeight = terrainHeight;
-    else
+    else if (withWalls)
     {
         for (auto& passagePrimitive : buildingPassages)
         {
@@ -1357,6 +1360,10 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
                 }
                 wasCut = isCut;
 
+                // Unclipped ridges end in a vertical face at the footprint edge.
+                if (!withWalls && isCut && !isClipped)
+                    continue;
+
                 const auto p3 = p0 + PointI(qRound(pt3.x), qRound(pt3.y));
                 const auto p4 = p0 + PointI(qRound(pt4.x), qRound(pt4.y));
                 prevSlope = glm::vec3(static_cast<float>(p3.x - p1.x), vSize, static_cast<float>(p3.y - p1.y));
@@ -1479,22 +1486,25 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
                         n1 = sqLen > 0.0f ? n1 / sqrt(sqLen) : upV;
                     }
 
-                    vertices.append({glm::ivec2(t4.x, t4.y), zV, glm::vec2(upperY, terrainHeight), n1, colorVec});
-                    const auto idx4 = vertexIndex++;
-                    vertices.append({glm::ivec2(t3.x, t3.y), zV, glm::vec2(upperY, terrainHeight), n1, colorVec});
-                    const auto idx3 = vertexIndex++;
-                    vertices.append({glm::ivec2(p2.x, p2.y), zV, glm::vec2(lowerY, terrainHeight), n1, colorVec});
-                    const auto idx2 = vertexIndex++;
-                    vertices.append({glm::ivec2(p1.x, p1.y), zV, glm::vec2(lowerY, terrainHeight), n1, colorVec});
-                    const auto idx1 = vertexIndex++;
-                    
-                    roofIndices.push_back(idx3);
-                    roofIndices.push_back(idx2);
-                    roofIndices.push_back(idx1);
-                    
-                    roofIndices.push_back(idx4);
-                    roofIndices.push_back(idx2);
-                    roofIndices.push_back(idx3);
+                    if (withWalls || !isCut)
+                    {
+                        vertices.append({glm::ivec2(t4.x, t4.y), zV, glm::vec2(upperY, terrainHeight), n1, colorVec});
+                        const auto idx4 = vertexIndex++;
+                        vertices.append({glm::ivec2(t3.x, t3.y), zV, glm::vec2(upperY, terrainHeight), n1, colorVec});
+                        const auto idx3 = vertexIndex++;
+                        vertices.append({glm::ivec2(p2.x, p2.y), zV, glm::vec2(lowerY, terrainHeight), n1, colorVec});
+                        const auto idx2 = vertexIndex++;
+                        vertices.append({glm::ivec2(p1.x, p1.y), zV, glm::vec2(lowerY, terrainHeight), n1, colorVec});
+                        const auto idx1 = vertexIndex++;
+
+                        roofIndices.push_back(idx3);
+                        roofIndices.push_back(idx2);
+                        roofIndices.push_back(idx1);
+
+                        roofIndices.push_back(idx4);
+                        roofIndices.push_back(idx2);
+                        roofIndices.push_back(idx3);
+                    }
 
                     const auto h = vSize * (1.0f - factorY);
                     const glm::vec3 slope(static_cast<float>(p3.x - t3.x), h, static_cast<float>(p3.y - t3.y));
@@ -1533,7 +1543,7 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
 
                         continue;
                     }
-                    else if (isSawBack)
+                    else if (isSawBack && withWalls)
                     {
                         const auto n3 = glm::vec3(-edge.z, 0.0f, edge.x);
                         vertices.append({glm::ivec2(p2.x, p2.y), zV, glm::vec2(total, terrainHeight), n3, colorVec});
@@ -1644,7 +1654,7 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
             maxTile31);
     }
 
-    if (height <= 0.0f && !withRoof)
+    if (!withWalls || (height <= 0.0f && !withRoof))
         return;
 
     // Construct walls of the mesh
