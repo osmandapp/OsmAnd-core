@@ -860,6 +860,7 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
 
     const int edgePointsCount = points31.size();
     uint16_t currentVertexOffset = vertices.size();
+    const auto firstRoofIndex = indices.size();
     const auto zoomLevelDelta = MaxZoomLevel - zoom;
     const PointD minTile31(tileId.x << zoomLevelDelta, tileId.y << zoomLevelDelta);
     const PointD maxTile31((tileId.x + 1) << zoomLevelDelta, (tileId.y + 1) << zoomLevelDelta);
@@ -1654,7 +1655,18 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
             maxTile31);
     }
 
-    if (!withWalls || (height <= 0.0f && !withRoof))
+    if (!withWalls)
+    {
+        // Reverse the clipped roof indices to draw each triangle with both windings.
+        for (auto i = indices.size(); i > firstRoofIndex; --i)
+        {
+            const auto index = indices.at(i - 1);
+            indices.append(index);
+        }
+        return;
+    }
+
+    if (height <= 0.0f && !withRoof)
         return;
 
     // Construct walls of the mesh
