@@ -461,11 +461,11 @@ void OsmAnd::WeatherTileResourceProvider_P::unlockContourTile(const TileId tileI
 }
 
 bool OsmAnd::WeatherTileResourceProvider_P::getCachedValues(
-    const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, QList<double>& values)
+    uint64_t generation, const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, QList<double>& values)
 {
     QReadLocker scopedLocker(&_cachedValuesLock);
 
-    if (_cachedValuesPoint31 == point31 && _cachedValuesZoom == zoom && _cachedValuesDateTimeStr == dateTimeStr)
+    if (generation == _weatherSourceGeneration && _cachedValuesPoint31 == point31 && _cachedValuesZoom == zoom && _cachedValuesDateTimeStr == dateTimeStr)
     {
         values = _cachedValues;
         return true;
@@ -474,9 +474,11 @@ bool OsmAnd::WeatherTileResourceProvider_P::getCachedValues(
 }
 
 void OsmAnd::WeatherTileResourceProvider_P::setCachedValues(
-    const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, const QList<double>& values)
+    uint64_t generation, const PointI point31, const ZoomLevel zoom, const QString& dateTimeStr, const QList<double>& values)
 {
     QWriteLocker scopedLocker(&_cachedValuesLock);
+    if (generation != _weatherSourceGeneration)
+        return;
 
     _cachedValuesPoint31 = point31;
     _cachedValuesZoom = zoom;
@@ -484,10 +486,13 @@ void OsmAnd::WeatherTileResourceProvider_P::setCachedValues(
     _cachedValues = values;
 }
 
-void OsmAnd::WeatherTileResourceProvider_P::clearCachedValues()
+void OsmAnd::WeatherTileResourceProvider_P::setWeatherSource(const WeatherSource weatherSource)
 {
     QWriteLocker scopedLocker(&_cachedValuesLock);
-    
+    if (_weatherSource != weatherSource)
+        ++_weatherSourceGeneration;
+
+    _weatherSource = weatherSource;
     _cachedValuesPoint31 = PointI();
     _cachedValuesZoom = InvalidZoomLevel;
     _cachedValuesDateTimeStr.clear();
@@ -938,6 +943,8 @@ OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::ObtainValueTask(
     , callback(callback_)
     , collectMetric(collectMetric_)
 {
+    QReadLocker scopedLocker(&provider->_cachedValuesLock);
+    _weatherSourceGeneration = provider->_weatherSourceGeneration;
 }
 
 OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::~ObtainValueTask()
@@ -960,7 +967,7 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::run()
     bool abortIfNotRecent = request->abortIfNotRecent;
 
     QList<double> values;
-    if (provider->getCachedValues(point31, zoom, dateTimeStr, values))
+    if (provider->getCachedValues(_weatherSourceGeneration, point31, zoom, dateTimeStr, values))
     {
         callback(true, values, nullptr);
         return;
@@ -1005,7 +1012,7 @@ void OsmAnd::WeatherTileResourceProvider_P::ObtainValueTask::run()
 
         if (evaluator->evaluate(latLon, values))
         {
-            provider->setCachedValues(point31, zoom, dateTimeStr, values);
+            provider->setCachedValues(_weatherSourceGeneration, point31, zoom, dateTimeStr, values);
             callback(true, values, nullptr);
         }
         else
@@ -1671,18 +1678,13 @@ void OsmAnd::WeatherTileResourceProvider_P::DownloadGeoTileTask::run()
 
 OsmAnd::WeatherSource OsmAnd::WeatherTileResourceProvider_P::getWeatherSource() const
 {
+    QReadLocker scopedLocker(&_cachedValuesLock);
     return _weatherSource;
-}
-
-void OsmAnd::WeatherTileResourceProvider_P::setWeatherSource(const WeatherSource weatherSource)
-{
-    _weatherSource = weatherSource;
-    clearCachedValues();
 }
 
 QString OsmAnd::WeatherTileResourceProvider_P::getWeatherTilesUrlPrefix() const
 {
-    switch (_weatherSource)
+    switch (getWeatherSource())
     {
         case WeatherSource::GFS:
             return GFS_WEATHER_TILES_URL_PREFIX;
