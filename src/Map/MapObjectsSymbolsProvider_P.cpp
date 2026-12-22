@@ -26,6 +26,14 @@
 #define MAX_ANGLE_BETWEEN_VECTORS M_PI_2
 
 #define BLOCK_LENGTH_COEFF 4.0f / 3.0f
+// A text block is not placed where path directions under it differ by more than this (U-turns)
+#define MAX_PATH_TURN_UNDER_TEXT_DEGREES 90.0f
+// Part of the block length checked beyond each end of the block
+#define PATH_TURN_WINDOW_MARGIN 0.1f
+// Number of chords the path under a text block is split into to measure its turn
+#define PATH_TURN_CHORDS_PER_BLOCK 8
+// Finest level of fallback positions: 1/2, then 1/4 and 3/4, ... down to 1/2^N of the path
+#define MAX_FALLBACK_POSITION_LEVEL 6
 
 OsmAnd::MapObjectsSymbolsProvider_P::MapObjectsSymbolsProvider_P(MapObjectsSymbolsProvider* owner_)
     : owner(owner_)
@@ -785,7 +793,21 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
             return computedPinPoints;
 
         fittedSymbolsWidth -= symbolSpacingInPixels;
-        auto nextSymbolStartN = 0.5f - 0.5f * fittedSymbolsWidth / pathLengthInPixels;
+        // Same positions at every zoom: the middle of the path, else 1/4 or 3/4, ... where the path is not bent
+        float blockCenterInPixels;
+        const auto minBlockCenterInPixels = globalPaddingInPixels + 0.5f * fittedSymbolsWidth;
+        if (!findStraightBlockCenter(
+            path31,
+            pathSegmentsLengthInPixels,
+            pathLengthInPixels,
+            fittedSymbolsWidth,
+            minBlockCenterInPixels,
+            pathLengthInPixels - minBlockCenterInPixels,
+            blockCenterInPixels))
+        {
+            return computedPinPoints;
+        }
+        auto nextSymbolStartN = (blockCenterInPixels - 0.5f * fittedSymbolsWidth) / pathLengthInPixels;
         computeSymbolsPinPoints(
             symbolsWidthsN,
             fittedSymbolsCount,
@@ -835,9 +857,40 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
         blockPinPoints = alternativeBlockPinPoints;
 
     std::sort(blockPinPoints, Utilities::ItemPointOnPath::PriorityComparator());
+    // Positions stay where they are at every zoom; a position on a bent part of the path is dropped, never moved
+    const auto halfWindowInPixels = blockLengthInPixels * (0.5f + PATH_TURN_WINDOW_MARGIN);
+    QList<float> blockCentersInPixels;
     for (const auto& blockPinPoint : constOf(blockPinPoints))
     {
-        const auto blockStartN = blockPinPoint.itemCenterN - 0.5f * blockLengthN;
+        const auto blockCenterInPixels = blockPinPoint.itemCenterN * pathLengthInPixels;
+        if (computePathTurnInWindow(
+            path31,
+            pathSegmentsLengthInPixels,
+            blockCenterInPixels - halfWindowInPixels,
+            blockCenterInPixels + halfWindowInPixels) <= MAX_PATH_TURN_UNDER_TEXT_DEGREES)
+        {
+            blockCentersInPixels.push_back(blockCenterInPixels);
+        }
+    }
+    if (blockCentersInPixels.isEmpty())
+    {
+        const auto minBlockCenterInPixels = globalPaddingInPixels + 0.5f * blockLengthInPixels;
+        float blockCenterInPixels;
+        if (findStraightBlockCenter(
+            path31,
+            pathSegmentsLengthInPixels,
+            pathLengthInPixels,
+            blockLengthInPixels,
+            minBlockCenterInPixels,
+            pathLengthInPixels - minBlockCenterInPixels,
+            blockCenterInPixels))
+        {
+            blockCentersInPixels.push_back(blockCenterInPixels);
+        }
+    }
+    for (const auto blockCenterInPixels : constOf(blockCentersInPixels))
+    {
+        const auto blockStartN = blockCenterInPixels / pathLengthInPixels - 0.5f * blockLengthN;
 
         computeSymbolsPinPoints(
             symbolsWidthsN,
@@ -850,6 +903,114 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
     }
 
     return computedPinPoints;
+}
+
+float OsmAnd::MapObjectsSymbolsProvider_P::computePathTurnInWindow(
+    const QVector<PointI>& path31,
+    const QVector<float>& pathSegmentsLengthInPixels,
+    const float windowStartInPixels,
+    const float windowEndInPixels) const
+{
+    // Spread of path directions inside the window, in degrees: about 180 for a U-turn, 90 for a corner.
+    // Directions are taken along chords of about two glyphs (as text is laid out), so small kinks
+    // and zigzags of a straight street do not count
+    const auto chordsCount = PATH_TURN_CHORDS_PER_BLOCK;
+    const auto chordLengthInPixels = (windowEndInPixels - windowStartInPixels) / chordsCount;
+    const auto segmentsCount = pathSegmentsLengthInPixels.size();
+
+    double heading = 0.0;
+    double minHeading = 0.0;
+    double maxHeading = 0.0;
+    double previousAngle = 0.0;
+    bool hasPreviousAngle = false;
+    PointD previousPoint;
+    bool hasPreviousPoint = false;
+    auto segmentIdx = 0;
+    float segmentStartInPixels = 0.0f;
+    for (auto pointIdx = 0; pointIdx <= chordsCount; pointIdx++)
+    {
+        const auto offsetInPixels = windowStartInPixels + pointIdx * chordLengthInPixels;
+        if (offsetInPixels < 0.0f)
+            continue;
+        while (segmentIdx < segmentsCount - 1
+            && segmentStartInPixels + pathSegmentsLengthInPixels[segmentIdx] < offsetInPixels)
+        {
+            segmentStartInPixels += pathSegmentsLengthInPixels[segmentIdx];
+            segmentIdx++;
+        }
+        const auto segmentLengthInPixels = pathSegmentsLengthInPixels[segmentIdx];
+        const auto t = segmentLengthInPixels > 0.0f
+            ? qBound(0.0f, (offsetInPixels - segmentStartInPixels) / segmentLengthInPixels, 1.0f)
+            : 0.0f;
+        const auto point = PointD(path31[segmentIdx]) + PointD(path31[segmentIdx + 1] - path31[segmentIdx]) * t;
+        if (hasPreviousPoint && point != previousPoint)
+        {
+            const auto vChord = point - previousPoint;
+            const auto angle = qAtan2(vChord.y, vChord.x);
+            if (hasPreviousAngle)
+            {
+                auto delta = angle - previousAngle;
+                while (delta > M_PI)
+                    delta -= 2.0 * M_PI;
+                while (delta < -M_PI)
+                    delta += 2.0 * M_PI;
+                heading += delta;
+                minHeading = qMin(minHeading, heading);
+                maxHeading = qMax(maxHeading, heading);
+            }
+            previousAngle = angle;
+            hasPreviousAngle = true;
+        }
+        previousPoint = point;
+        hasPreviousPoint = true;
+        if (segmentIdx == segmentsCount - 1 && t >= 1.0f)
+            break;
+    }
+    return static_cast<float>(qRadiansToDegrees(maxHeading - minHeading));
+}
+
+bool OsmAnd::MapObjectsSymbolsProvider_P::findStraightBlockCenter(
+    const QVector<PointI>& path31,
+    const QVector<float>& pathSegmentsLengthInPixels,
+    const float pathLengthInPixels,
+    const float blockLengthInPixels,
+    const float minBlockCenterInPixels,
+    const float maxBlockCenterInPixels,
+    float& outBlockCenterInPixels) const
+{
+    // Try fixed fractions of the path: 1/2, then 1/4 and 3/4, then 3/8, 5/8, 1/8, 7/8...
+    // They do not depend on zoom, so a label never slides along the path while zooming
+    const auto halfWindowInPixels = blockLengthInPixels * (0.5f + PATH_TURN_WINDOW_MARGIN);
+    for (auto level = 1; level <= MAX_FALLBACK_POSITION_LEVEL; level++)
+    {
+        const auto positionsCount = 1 << level;
+        if (pathLengthInPixels / positionsCount < blockLengthInPixels / 4.0f && level > 1)
+            break;
+        for (auto distanceFromMiddle = 1; distanceFromMiddle < positionsCount / 2 + 1; distanceFromMiddle += 2)
+        {
+            for (const auto sign : { -1, 1 })
+            {
+                const auto position = positionsCount / 2 + sign * distanceFromMiddle;
+                if (level == 1 && sign > 0)
+                    continue;
+                const auto blockCenterInPixels = level == 1
+                    ? 0.5f * pathLengthInPixels
+                    : pathLengthInPixels * position / positionsCount;
+                if (blockCenterInPixels < minBlockCenterInPixels || blockCenterInPixels > maxBlockCenterInPixels)
+                    continue;
+                if (computePathTurnInWindow(
+                    path31,
+                    pathSegmentsLengthInPixels,
+                    blockCenterInPixels - halfWindowInPixels,
+                    blockCenterInPixels + halfWindowInPixels) <= MAX_PATH_TURN_UNDER_TEXT_DEGREES)
+                {
+                    outBlockCenterInPixels = blockCenterInPixels;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 void OsmAnd::MapObjectsSymbolsProvider_P::computeSymbolsPinPoints(
