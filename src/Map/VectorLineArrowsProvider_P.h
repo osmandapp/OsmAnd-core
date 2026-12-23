@@ -7,6 +7,7 @@
 #include "QtExtensions.h"
 #include <QHash>
 #include <QList>
+#include <QMutex>
 #include <QReadWriteLock>
 
 #include "OsmAndCore.h"
@@ -32,10 +33,14 @@ namespace OsmAnd
         mutable QReadWriteLock _markersLock;
         std::shared_ptr<MapMarkersCollection> _markersCollection;
 
-        void removeLineMarkers(int lineId) const;
-        void removeAllMarkers() const;
+        mutable QMutex _providedDataKeysMutex;
+        QList<IMapKeyedSymbolsProvider::Key> _providedDataKeys;
+
+        void removeLineMarkers(int lineId);
+        void removeAllMarkers();
 
         void rebuildArrows();
+        void publishProvidedDataKeys();
         
     protected:
         VectorLineArrowsProvider_P(
@@ -48,6 +53,7 @@ namespace OsmAnd
         virtual ~VectorLineArrowsProvider_P();
 
         ImplementationInterface<VectorLineArrowsProvider> owner;
+        const ObservableAs<void(*)()> arrowsChanged;
 
         QList<IMapKeyedSymbolsProvider::Key> getProvidedDataKeys() const;
         bool obtainData(
