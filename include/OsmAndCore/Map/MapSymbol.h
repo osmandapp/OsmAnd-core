@@ -23,6 +23,13 @@ namespace OsmAnd
         Q_DISABLE_COPY_AND_MOVE(MapSymbol);
 
     public:
+        enum
+        {
+            // Layer captions (favorites, waypoints, POI layer) are placed below major place names
+            // (textOrder up to 45) and above road and POI names (textOrder 46 and more)
+            LayerCaptionOrder = 46,
+        };
+
         enum class ContentClass
         {
             Unknown = -1,
