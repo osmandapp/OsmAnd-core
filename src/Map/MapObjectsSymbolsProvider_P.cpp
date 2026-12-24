@@ -2,6 +2,8 @@
 #include "MapObjectsSymbolsProvider.h"
 
 #include "stdlib_common.h"
+#include <algorithm>
+#include <vector>
 
 #include "QtExtensions.h"
 #include "QtCommon.h"
@@ -575,64 +577,72 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
     const PointD& divisor31ToPixels,
     const std::shared_ptr<const IQueryController>& queryController) const
 {
-    // Firstly, collect all on-path text symbols with same content and order
-    QHash< QString, QList < std::shared_ptr<СombinedPath> > > combinedPathsMap;
+    struct PathSegment
+    {
+        MapObject::SortingKey sortingKey;
+        std::shared_ptr<const MapObject> mapObject;
+    };
+
+    QHash< QPair<QString, int>, QVector<PathSegment> > segmentsByLabel;
     for (const auto& mapObjectSymbolsGroup : rangeOf(constOf(symbolsGroups)))
     {
         if (queryController && queryController->isAborted())
             return CombinePathsResult();
 
+        // Only combine objects with exactly one non-empty on-path label.
+        const MapPrimitiviser::TextSymbol* label = nullptr;
+        for (const auto& symbol : constOf(mapObjectSymbolsGroup.value()->symbols))
+        {
+            const auto text = dynamic_cast<const MapPrimitiviser::TextSymbol*>(symbol.get());
+            if (!text || !text->drawOnPath || text->value.isEmpty())
+                continue;
+
+            if (label)
+            {
+                label = nullptr;
+                break;
+            }
+            label = text;
+        }
+        if (!label)
+            continue;
+
         const auto& mapObject = mapObjectSymbolsGroup.key();
-        const auto& symbolsGroup = mapObjectSymbolsGroup.value();
-
-        QList< std::shared_ptr<const MapPrimitiviser::TextSymbol> > onPathTextSymbols;
-        for (const auto& symbol : constOf(symbolsGroup->symbols))
-        {
-            const auto& textSymbol = std::dynamic_pointer_cast<const MapPrimitiviser::TextSymbol>(symbol);
-            if (textSymbol && textSymbol->drawOnPath && !textSymbol->value.isEmpty())
-                onPathTextSymbols.push_back(textSymbol);
-        }
-
-        if (onPathTextSymbols.isEmpty())
-            continue;
-
-        // There shouldn't be two or more on-path text symbols in group. But if so, skip
-        if (onPathTextSymbols.size() >= 2) 
-            continue;
-
-        const std::shared_ptr<СombinedPath> combinedPath(new СombinedPath(bbox31, mapObject, divisor31ToPixels));
-
-        const auto& onPathTextSymbol = onPathTextSymbols.front();
-        const QString key = onPathTextSymbol->value + QString::number(onPathTextSymbol->order);
-        const auto itCombinedSymbolPathList = combinedPathsMap.find(key);
-
-        if (itCombinedSymbolPathList == combinedPathsMap.end())
-        {
-            QList< std::shared_ptr<СombinedPath> > combinedSymbolPathList;
-            combinedSymbolPathList.push_back(combinedPath);
-            combinedPathsMap.insert(key, combinedSymbolPathList);
-        }
-        else
-        {
-            auto& combinedSymbolPathList = *itCombinedSymbolPathList;
-            combinedSymbolPathList.push_back(combinedPath);
-        }
+        ObfObjectId id;
+        if (!mapObject->obtainSortingKey(id.id) || !id.isOsmId())
+            id = ObfObjectId::invalidId();
+        segmentsByLabel[qMakePair(label->value, label->order)].push_back({id.id, mapObject});
     }
 
-    if (combinedPathsMap.isEmpty())
-        return CombinePathsResult();
-
     CombinePathsResult result;
-
     const auto maxGapBetweenPaths = MAX_GAP_BETWEEN_PATHS * env->displayDensityFactor;
 
-    for (auto& pathsToCombine : combinedPathsMap)
+    std::vector<СombinedPath> pathsToCombine;
+    for (auto& segments : segmentsByLabel)
     {
         if (queryController && queryController->isAborted())
             return CombinePathsResult();
 
-        if (pathsToCombine.size() < 2)
+        if (segments.size() < 2)
             continue;
+
+        // Greedy attachment depends on the first path. Pointer hash order changes on cache reload.
+        std::sort(segments.begin(), segments.end(), [](const PathSegment& lhs, const PathSegment& rhs)
+        {
+            if (lhs.sortingKey != rhs.sortingKey)
+                return lhs.sortingKey < rhs.sortingKey;
+
+            // Generated IDs include a runtime section ID. Order those paths by geometry.
+            const auto& a = lhs.mapObject->points31;
+            const auto& b = rhs.mapObject->points31;
+            return std::lexicographical_compare(a.cbegin(), a.cend(), b.cbegin(), b.cend(),
+                [](const PointI& p, const PointI& q) { return p.x != q.x ? p.x < q.x : p.y < q.y; });
+        });
+
+        pathsToCombine.clear();
+        pathsToCombine.reserve(segments.size());
+        for (const auto& segment : constOf(segments))
+            pathsToCombine.emplace_back(bbox31, segment.mapObject, divisor31ToPixels);
 
         bool iterateFromStart = true;
         for (auto attachedPaths = 0; attachedPaths < MAX_PATHS_TO_ATTACH && iterateFromStart; attachedPaths++)
@@ -642,41 +652,41 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
 
             iterateFromStart = false;
 
-            for (auto pathIndex = 0; pathIndex < pathsToCombine.size() && !iterateFromStart; pathIndex++)
+            for (std::size_t pathIndex = 0; pathIndex < pathsToCombine.size() && !iterateFromStart; pathIndex++)
             {
                 if (queryController && queryController->isAborted())
                     return CombinePathsResult();
 
                 auto& path = pathsToCombine[pathIndex];
 
-                if (path->isAttachedToAnotherPath())
+                if (path.isAttachedToAnotherPath())
                     continue;
 
                 auto minGapBetweenPaths = maxGapBetweenPaths;
-                std::shared_ptr<СombinedPath> mainPath;
-                std::shared_ptr<СombinedPath> pathToAttach;
+                СombinedPath* mainPath = nullptr;
+                СombinedPath* pathToAttach = nullptr;
 
                 // Find path with min distance to other path
                 for (auto otherPathIndex = pathIndex + 1; otherPathIndex < pathsToCombine.size(); otherPathIndex++)
                 {
                     auto& otherPath = pathsToCombine[otherPathIndex];
 
-                    if (otherPath->isAttachedToAnotherPath())
+                    if (otherPath.isAttachedToAnotherPath())
                         continue;
 
                     // Try to connect 1st path to 2nd and 2nd to 1st, choose best connection
                     float gapBetweenPaths = 0.0f;
-                    if (otherPath->isAttachAllowed(path, minGapBetweenPaths, gapBetweenPaths))
+                    if (otherPath.isAttachAllowed(path, minGapBetweenPaths, gapBetweenPaths))
                     {
                         minGapBetweenPaths = gapBetweenPaths;
-                        mainPath = otherPath;
-                        pathToAttach = path;
+                        mainPath = &otherPath;
+                        pathToAttach = &path;
                     }
-                    if (path->isAttachAllowed(otherPath, minGapBetweenPaths, gapBetweenPaths))
+                    if (path.isAttachAllowed(otherPath, minGapBetweenPaths, gapBetweenPaths))
                     {
                         minGapBetweenPaths = gapBetweenPaths;
-                        mainPath = path;
-                        pathToAttach = otherPath;
+                        mainPath = &path;
+                        pathToAttach = &otherPath;
                     }
                 }
 
@@ -684,17 +694,17 @@ OsmAnd::MapObjectsSymbolsProvider_P::CombinePathsResult OsmAnd::MapObjectsSymbol
                 if (mainPath && pathToAttach)
                 {
                     iterateFromStart = true;
-                    mainPath->attachPath(pathToAttach);
+                    mainPath->attachPath(*pathToAttach);
                 }
             }
         }
 
-        for (const auto& path : constOf(pathsToCombine))
+        for (const auto& path : pathsToCombine)
         {
-            if (path->isAttachedToAnotherPath())
-                result.mapObjectToSkip.push_back(path->mapObject);
-            else if (path->isCombined())
-                result.combinedPaths.insert(path->mapObject, path->getPoints());
+            if (path.isAttachedToAnotherPath())
+                result.mapObjectToSkip.push_back(path.mapObject);
+            else if (path.isCombined())
+                result.combinedPaths.insert(path.mapObject, path.getPoints());
         }
     }
 
@@ -908,13 +918,12 @@ OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::СombinedPath(
     const AreaI& bbox31,
     const std::shared_ptr<const MapObject>& mapObject_,
     const PointD& divisor31ToPixels_)
-    : _lengthInPixels(-1.0f)
-    , _attachedToAnotherPath(false)
+    : _attachedToAnotherPath(false)
     , _combined(false)
     , mapObject(mapObject_)
     , divisor31ToPixels(divisor31ToPixels_)
 {
-    areaIndex = mapObject->startReadingArea();
+    auto areaIndex = mapObject->startReadingArea();
     if (areaIndex >= 0 && !mapObject->vapItems[areaIndex]->area31.contains(bbox31))
     {
         mapObject->stopReadingArea(areaIndex);
@@ -945,7 +954,7 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachedToAnotherPath
 }
 
 bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachAllowed(
-    const std::shared_ptr<const СombinedPath>& other,
+    const СombinedPath& other,
     const float maxGapBetweenPaths,
     float& outGapBetweenPaths) const
 {
@@ -954,11 +963,11 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachAllowed(
     // way of a single point is not filtered anywhere - and the penultimate point below used to be
     // read at index -1 for it, which is an out of range assert in a Qt with asserts and an out of
     // bounds read in one without.
-    if (_points.size() < 2 || other->_points.size() < 2)
+    if (_points.size() < 2 || other._points.size() < 2)
         return false;
 
     const auto lastPoint = _points.back();
-    const auto otherFirstPoint = other->_points.front();
+    const auto otherFirstPoint = other._points.front();
     const auto gapVector = otherFirstPoint - lastPoint;
     outGapBetweenPaths = qAbs(gapVector.x / divisor31ToPixels.x) + qAbs(gapVector.y / divisor31ToPixels.y);
 
@@ -966,7 +975,7 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachAllowed(
         return false;
 
     const auto penultimatePoint = _points[_points.size() - 2];
-    const auto otherSecondPoint = other->_points[1];
+    const auto otherSecondPoint = other._points[1];
 
     const auto firstPathLastVectorN = static_cast<PointD>(lastPoint - penultimatePoint).normalized();
     const auto secondPathFirstVectorN = static_cast<PointD>(otherSecondPoint - otherFirstPoint).normalized();
@@ -1008,10 +1017,10 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachAllowed(
             return false;
     }
 
-    if (other->_points.size() >= 3)
+    if (other._points.size() >= 3)
     {
         // Compute second vector of second path to check angle with first vector
-        const auto thirdPoint = other->_points[2];
+        const auto thirdPoint = other._points[2];
         const auto secondVector = static_cast<PointD>(thirdPoint - otherSecondPoint).normalized();
 
         cumulativeAngle += Utilities::getSignedAngle(secondPathFirstVectorN, secondVector);
@@ -1022,43 +1031,15 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::isAttachAllowed(
     return true;
 }
 
-void OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::attachPath(const std::shared_ptr<СombinedPath>& other)
+void OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::attachPath(СombinedPath& other)
 {
-    const auto end = _points.back();
-    const auto otherStart = other->_points[0];
-    const auto gapVector = otherStart - end;
-    if (gapVector.x == 0 && gapVector.y == 0)
-    {
-        _points.append(other->_points.mid(1));
-        _lengthInPixels = getLengthInPixels() + other->getLengthInPixels();
-    }
+    if (_points.constLast() == other._points.constFirst())
+        _points.append(other._points.mid(1));
     else
-    {
-        _points.append(other->_points);
-
-        const auto gapLength = static_cast<PointF>(gapVector).norm();
-        _lengthInPixels = getLengthInPixels() + gapLength + other->getLengthInPixels();
-    }
+        _points.append(other._points);
     
     _combined = true;    
-    other->_attachedToAnotherPath = true;
-}
-
-float OsmAnd::MapObjectsSymbolsProvider_P::СombinedPath::getLengthInPixels() const
-{
-    if (qFuzzyCompare(_lengthInPixels, -1.0f))
-    {
-        for (auto i = 1; i < _points.size(); i++)
-        {
-            const auto previousPoint = _points[i - 1];
-            const auto currentPoint = _points[i];
-            const auto delta31 = currentPoint - previousPoint;
-            const PointD deltaInPixels(delta31.x / divisor31ToPixels.x, delta31.y / divisor31ToPixels.y);
-            _lengthInPixels += qSqrt(deltaInPixels.squareNorm());
-        }
-    }
-
-    return _lengthInPixels;
+    other._attachedToAnotherPath = true;
 }
 
 OsmAnd::MapObjectsSymbolsProvider_P::RetainableCacheMetadata::RetainableCacheMetadata(
