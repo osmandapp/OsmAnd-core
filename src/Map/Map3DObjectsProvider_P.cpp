@@ -812,7 +812,9 @@ void Map3DObjectsTiledProvider_P::processPrimitive(
     glm::vec4 colorVec(color.r, color.g, color.b, 0.0f);
 
     const auto wallTag = QStringLiteral("wall");
-    const bool withWalls = sourceObject->getResolvedAttribute(QStringRef(&wallTag)) != QStringLiteral("no");
+    const bool withWalls = sourceObject->getResolvedAttribute(QStringRef(&wallTag)) != QStringLiteral("no")
+        || (!sourceObject->containsAttribute(QStringLiteral("building:part"), QStringLiteral("roof"))
+        && !sourceObject->containsAttribute(QStringLiteral("building"), QStringLiteral("roof")));
 
     QList<PassagePrimitive*> passages;
     if (minHeight > 0.0f)
