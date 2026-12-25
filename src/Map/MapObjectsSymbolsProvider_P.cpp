@@ -28,6 +28,7 @@
 #define MAX_ANGLE_BETWEEN_VECTORS M_PI_2
 
 #define BLOCK_LENGTH_COEFF 4.0f / 3.0f
+#define MIN_SYMBOL_SPACING_COEFF 0.25f
 
 OsmAnd::MapObjectsSymbolsProvider_P::MapObjectsSymbolsProvider_P(MapObjectsSymbolsProvider* owner_)
     : owner(owner_)
@@ -378,6 +379,17 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                 }
             }
 
+            const auto itAnchorSymbol = std::find_if(group->symbols.cbegin(), group->symbols.cend(),
+                []
+                (const std::shared_ptr<MapSymbol>& symbol) -> bool
+                {
+                    const auto billboardSymbol = std::dynamic_pointer_cast<BillboardRasterMapSymbol>(symbol);
+                    return billboardSymbol && billboardSymbol->drawAlongPath;
+                });
+            const auto anchorSymbolIndex = group->symbols.size() > 1 && itAnchorSymbol != group->symbols.cend()
+                ? static_cast<int>(std::distance(group->symbols.cbegin(), itAnchorSymbol))
+                : -1;
+
             const auto& env = owner->primitivesProvider->primitiviser->environment;
             // Temp fix to avoid intersections of street names vs road shields on map
             const auto symbolSpacingInPixels = env->getDefaultSymbolPathSpacing() * 20;
@@ -397,6 +409,7 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                 completeBlockSpacingInPixels,
                 symbolSpacingInPixels,
                 symbolsWidthsInPixels,
+                anchorSymbolIndex,
                 request.zoom);
 
             float actualBlockLengthInPixels;
@@ -435,6 +448,9 @@ bool OsmAnd::MapObjectsSymbolsProvider_P::obtainData(
                     if (citComputedPinPoint == citComputedPinPointsEnd)
                         break;
                     const auto& computedPinPoint = *(citComputedPinPoint++);
+
+                    if (!computedPinPoint.isValid)
+                        continue;
 
                     // Reject symbol with pin-point outside of bbox
                     if (!bbox31.contains(computedPinPoint.point31))
@@ -717,6 +733,7 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
     const float blockSpacingInPixels,
     const float symbolSpacingInPixels,
     const QVector<float>& symbolsWidthsInPixels,
+    const int anchorSymbolIndex,
     const ZoomLevel neededZoom) const
 {
     QList<ComputedPinPoint> computedPinPoints;
@@ -808,6 +825,48 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
         return computedPinPoints;
     }
 
+    const auto hasAnchorSymbol = anchorSymbolIndex >= 0;
+    const auto symbolsAfterAnchor = symbolsCount - anchorSymbolIndex - 1;
+    auto widthBeforeAnchor = 0.0f;
+    auto widthAfterAnchor = 0.0f;
+    if (hasAnchorSymbol)
+    {
+        const auto itAnchorWidth = symbolsWidthsInPixels.cbegin() + anchorSymbolIndex;
+        widthBeforeAnchor = std::accumulate(symbolsWidthsInPixels.cbegin(), itAnchorWidth, 0.5f * *itAnchorWidth);
+        widthAfterAnchor = std::accumulate(itAnchorWidth + 1, symbolsWidthsInPixels.cend(), 0.5f * *itAnchorWidth);
+    }
+    const auto minSymbolSpacingInPixels = symbolSpacingInPixels * MIN_SYMBOL_SPACING_COEFF;
+    const auto getSpacingAroundAnchor =
+        [&]
+        (const float anchorCenterInPixels) -> float
+        {
+            auto spacing = symbolSpacingInPixels;
+            const auto spaceBefore = anchorCenterInPixels - globalPaddingInPixels - widthBeforeAnchor;
+            const auto spaceAfter = pathLengthInPixels - anchorCenterInPixels - globalPaddingInPixels - widthAfterAnchor;
+            if (anchorSymbolIndex > 0)
+                spacing = qMin(spacing, spaceBefore / anchorSymbolIndex);
+            if (symbolsAfterAnchor > 0)
+                spacing = qMin(spacing, spaceAfter / symbolsAfterAnchor);
+            return spacing;
+        };
+
+    if (hasAnchorSymbol && getSpacingAroundAnchor(0.5f * pathLengthInPixels) < minSymbolSpacingInPixels)
+    {
+        const auto fittedSymbolsCount = qMax(anchorSymbolIndex, 1);
+        const auto fittedSymbolsWidth = (fittedSymbolsCount - 1) * symbolSpacingInPixels + std::accumulate(
+            symbolsWidthsInPixels.cbegin(), symbolsWidthsInPixels.cbegin() + fittedSymbolsCount, 0.0f);
+        computeSymbolsPinPoints(
+            symbolsWidthsN,
+            fittedSymbolsCount,
+            0.5f - 0.5f * fittedSymbolsWidth / pathLengthInPixels,
+            pathSegmentsLengthN,
+            path31,
+            symbolSpacingN,
+            computedPinPoints);
+
+        return computedPinPoints;
+    }
+
     const auto globalPaddingN = globalPaddingInPixels / pathLengthInPixels;
     const auto blockSpacingN = blockSpacingInPixels / pathLengthInPixels;
 
@@ -847,6 +906,28 @@ QList<OsmAnd::MapObjectsSymbolsProvider_P::ComputedPinPoint> OsmAnd::MapObjectsS
     std::sort(blockPinPoints, Utilities::ItemPointOnPath::PriorityComparator());
     for (const auto& blockPinPoint : constOf(blockPinPoints))
     {
+        if (hasAnchorSymbol)
+        {
+            const auto anchorCenterInPixels = blockPinPoint.itemCenterN * pathLengthInPixels;
+            const auto spacing = getSpacingAroundAnchor(anchorCenterInPixels);
+            const auto anchorOnly = spacing < minSymbolSpacingInPixels;
+            const auto actualSpacing = anchorOnly ? symbolSpacingInPixels : spacing;
+            const auto blockStartInPixels = anchorCenterInPixels - widthBeforeAnchor - anchorSymbolIndex * actualSpacing;
+
+            const auto firstPinPointIndex = computedPinPoints.size();
+            computeSymbolsPinPoints(
+                symbolsWidthsN,
+                symbolsCount,
+                blockStartInPixels / pathLengthInPixels,
+                pathSegmentsLengthN,
+                path31,
+                actualSpacing / pathLengthInPixels,
+                computedPinPoints);
+            for (auto symbolIdx = 0; anchorOnly && symbolIdx < symbolsCount; symbolIdx++)
+                computedPinPoints[firstPinPointIndex + symbolIdx].isValid = symbolIdx == anchorSymbolIndex;
+            continue;
+        }
+
         const auto blockStartN = blockPinPoint.itemCenterN - 0.5f * blockLengthN;
 
         computeSymbolsPinPoints(

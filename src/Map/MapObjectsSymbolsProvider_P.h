@@ -72,6 +72,7 @@ namespace OsmAnd
 
             unsigned int basePathPointIndex;
             float normalizedOffsetFromBasePathPoint;
+            bool isValid = true;
         };
 
         CombinePathsResult combineOnPathSymbols(
@@ -87,6 +88,7 @@ namespace OsmAnd
             const float blockSpacingInPixels,
             const float symbolSpacingInPixels,
             const QVector<float>& symbolsWidthsInPixels,
+            const int anchorSymbolIndex,
             const ZoomLevel neededZoom) const;
 
         void computeSymbolsPinPoints(
