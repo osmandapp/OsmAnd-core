@@ -956,27 +956,35 @@ void OsmAnd::ObfMapSectionReader_P::readMapObject(
                     : mapObject->attributeIds;
 
                 gpb::uint32 length;
-                cis->ReadVarint32(&length);
+                bool isPresent = cis->ReadVarint32(&length);
+                if (!isPresent)
+                    length = 0;
                 auto oldLimit = cis->PushLimit(length);
 
                 // Preallocate space
                 attributeIds.reserve(cis->BytesUntilLimit());
 
-                bool isPresent = true;
                 const auto& decRules = mapObject->attributeMapping->decodeMap;
                 while (cis->BytesUntilLimit() > 0)
                 {
                     gpb::uint32 attributeId;
-                    cis->ReadVarint32(&attributeId);
+                    if (!cis->ReadVarint32(&attributeId))
+                    {
+                        isPresent = false;
+                        break;
+                    }
+
+                    const auto* attr = decRules.getRef(attributeId);
+                    if (!attr)
+                        continue;
 
                     attributeIds.push_back(attributeId);
 
-                    if (!isPresent || !environment || tgn == OBF::MapData::kAdditionalTypesFieldNumber)
+                    if (!environment || tgn == OBF::MapData::kAdditionalTypesFieldNumber)
                         continue;
 
-                    const auto& attr = decRules[attributeId];
-                    evaluator.setStringValue(environment->styleBuiltinValueDefs->id_INPUT_TAG, attr.tag);
-                    evaluator.setStringValue(environment->styleBuiltinValueDefs->id_INPUT_VALUE, attr.value);
+                    evaluator.setStringValue(environment->styleBuiltinValueDefs->id_INPUT_TAG, attr->tag);
+                    evaluator.setStringValue(environment->styleBuiltinValueDefs->id_INPUT_VALUE, attr->value);
                     evaluationResult.clear();
                     if (evaluator.evaluate(
                         mapObject, MapStyleRulesetType::Optimization, &evaluationResult))
