@@ -2166,7 +2166,8 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromBillboardSymbol(
             && elevationData && elevationData->getValue(offsetInScaledTileN, surfaceInMeters))
     {
         float scaleFactor =
-            currentState.elevationConfiguration.dataScaleFactor * currentState.elevationConfiguration.zScaleFactor;
+            currentState.elevationConfiguration.dataScaleFactor * currentState.elevationConfiguration.zScaleFactor
+            * currentState.elevationConfiguration.displacementScaleFactor;
         surfaceInWorld = scaleFactor * surfaceInMeters / metersPerUnit;
     }
     float elevationInWorld = surfaceInWorld;
@@ -2514,7 +2515,8 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnSurfaceSymbol(
             && elevationData && elevationData->getValue(offsetInScaledTileN, surfaceInMeters))
     {
         float scaleFactor =
-            currentState.elevationConfiguration.dataScaleFactor * currentState.elevationConfiguration.zScaleFactor;
+            currentState.elevationConfiguration.dataScaleFactor * currentState.elevationConfiguration.zScaleFactor
+            * currentState.elevationConfiguration.displacementScaleFactor;
         surfaceInWorld = scaleFactor * surfaceInMeters / metersPerUnit;
     }
     else if (isRasterMapSymbol && elevationDataIsNotReady)
