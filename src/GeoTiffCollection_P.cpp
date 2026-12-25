@@ -1115,6 +1115,15 @@ OsmAnd::GeoTiffCollection::CallResult OsmAnd::GeoTiffCollection_P::getGeoTiffDat
                             auto lowerRight = Utilities::metersFrom31(lowerRightNative);
                             const auto tileOrigin = upperLeft;
                             const auto tileResolution = (lowerRight - upperLeft) / tileSize;
+                            const auto& rasterSize = tiffProperties.rasterSize;
+
+                            // A raster crossing the antimeridian can extend past either edge of Web Mercator.
+                            // Shift its origin by whole worlds for both tile edges and the parent tile check.
+                            const auto tileCenterX = (upperLeft.x + lowerRight.x) * 0.5;
+                            const auto rasterCenterX = geoTransform[0] + geoTransform[1] * rasterSize.x * 0.5;
+                            const auto worldOffset = std::round((tileCenterX - rasterCenterX) / earthInMeters);
+                            geoTransform[0] += worldOffset * earthInMeters;
+
                             upperLeft.x = (upperLeft.x - geoTransform[0]) / geoTransform[1];
                             upperLeft.y = (upperLeft.y - geoTransform[3]) / geoTransform[5];
                             if (upperLeft.x > -1e-9)
@@ -1129,7 +1138,6 @@ OsmAnd::GeoTiffCollection::CallResult OsmAnd::GeoTiffCollection_P::getGeoTiffDat
                                 static_cast<int32_t>(std::ceil(lowerRight.y)) - dataOffset.y);
                             PointI tileOffset(0, 0);
                             PointI tileLength(tileSize, tileSize);
-                            const auto& rasterSize = tiffProperties.rasterSize;
                             const bool outRaster = dataOffset.x < 0 || dataOffset.y < 0 ||
                                 dataOffset.x + dataSize.x > rasterSize.x ||
                                 dataOffset.y + dataSize.y > rasterSize.y;
