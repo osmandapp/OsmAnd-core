@@ -262,7 +262,10 @@ std::shared_ptr<OsmAnd::MapPrimitiviser_P::PrimitivisedObjects> OsmAnd::MapPrimi
         else
         {
             if (isBasemapObject)
-                basemapMapObjects.push_back(mapObject);
+            {
+                if (zoom <= static_cast<ZoomLevel>(MapPrimitiviser::LastZoomToUpscaleBasemap) || mapObject->points31.size() == 1)
+                    basemapMapObjects.push_back(mapObject);
+            }
             else
             {
                 detailedmapMapObjects.push_back(mapObject);
@@ -635,7 +638,10 @@ std::shared_ptr<OsmAnd::MapPrimitiviser_P::PrimitivisedObjects> OsmAnd::MapPrimi
         if (!mapObject->containsAttribute(mapObject->attributeMapping->naturalCoastlineAttributeId))
         {
             if (isBasemapObject)
-                basemapMapObjects.push_back(mapObject);
+            {
+                if (zoom <= static_cast<ZoomLevel>(MapPrimitiviser::LastZoomToUpscaleBasemap) || mapObject->points31.size() == 1)
+                    basemapMapObjects.push_back(mapObject);
+            }
             else
                 detailedmapMapObjects.push_back(mapObject);
         }
