@@ -38,6 +38,7 @@ namespace OsmAnd
 
         enum {
             LastZoomToUseBasemap = ZoomLevel11,
+            LastZoomToUpscaleBasemap = ZoomLevel14,
             DetailedLandDataMinZoom = ZoomLevel11,
             DefaultTextLabelWrappingLengthInCharacters = 20
         };
