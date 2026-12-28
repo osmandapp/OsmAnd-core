@@ -2450,7 +2450,7 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitiveIcon(
     const std::shared_ptr<IconSymbol> icon(new IconSymbol(primitive));
     icon->drawAlongPath = (primitive->type == PrimitiveType::Polyline);
     icon->location31 = location;
-    icon->scaleFactor = env->symbolsScaleFactor;
+    icon->scaleFactor = env->iconsScaleFactor;
     
     icon->resourceName = prepareIconValue(primitive->sourceObject, iconResourceName);
     if (primitive->evaluationResult.getStringValue(env->styleBuiltinValueDefs->id_OUTPUT_ICON__3, iconResourceName))

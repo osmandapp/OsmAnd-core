@@ -9,17 +9,36 @@ OsmAnd::MapPresentationEnvironment::MapPresentationEnvironment(
     const float mapScaleFactor_ /*= 1.0f*/,
     const float symbolsScaleFactor_ /*= 1.0f*/,
     const std::shared_ptr<const ICoreResourcesProvider>& externalResourcesProvider_ /*= nullptr*/,
-    const QSet<QString> disabledAttributes /*= QSet<QString>()*/)
+    const QSet<QString> disabledAttributes /*= QSet<QString>()*/,
+    const float iconsScaleFactor_ /*= 0.0f*/)
     : _p(new MapPresentationEnvironment_P(this))
     , styleBuiltinValueDefs(MapStyleBuiltinValueDefinitions::get())
     , mapStyle(mapStyle_)
     , displayDensityFactor(displayDensityFactor_)
     , mapScaleFactor(mapScaleFactor_)
     , symbolsScaleFactor(symbolsScaleFactor_)
+    , iconsScaleFactor(iconsScaleFactor_ > 0.0f ? iconsScaleFactor_ : symbolsScaleFactor_)
     , externalResourcesProvider(externalResourcesProvider_)
     , disabledAttributes(disabledAttributes)
 {
     _p->initialize();
+}
+
+OsmAnd::MapPresentationEnvironment::MapPresentationEnvironment(
+    const std::shared_ptr<const IMapStyle>& mapStyle_,
+    const float displayDensityFactor_,
+    const float mapScaleFactor_,
+    const float symbolsScaleFactor_,
+    const float iconsScaleFactor_)
+    : MapPresentationEnvironment(
+        mapStyle_,
+        displayDensityFactor_,
+        mapScaleFactor_,
+        symbolsScaleFactor_,
+        nullptr,
+        QSet<QString>(),
+        iconsScaleFactor_)
+{
 }
 
 OsmAnd::MapPresentationEnvironment::~MapPresentationEnvironment()
