@@ -776,26 +776,26 @@ void OsmAnd::MapRasterizer_P::rasterizePolylineIcons(
 
     SkPathMeasure pathMeasure(path, false);
 
-    const auto length = pathMeasure.getLength();
-    auto iconOffset = 0.5f * pathIconStep;
-    const auto iconInstancesCount = static_cast<int>((length - iconOffset) / pathIconStep) + 1;
-    if (iconInstancesCount < 1)
-        return;
-
     SkMatrix mIconInstanceTransform;
-    for (auto iconInstanceIdx = 0; iconInstanceIdx < iconInstancesCount; iconInstanceIdx++, iconOffset += pathIconStep)
+    do
     {
-        SkMatrix mPinPoint;
-        ok = pathMeasure.getMatrix(iconOffset, &mPinPoint);
-        if (!ok)
-            break;
+        const auto length = pathMeasure.getLength();
+        auto iconOffset = 0.5f * pathIconStep;
+        const auto iconInstancesCount = static_cast<int>((length - iconOffset) / pathIconStep) + 1;
+        for (auto iconInstanceIdx = 0; iconInstanceIdx < iconInstancesCount; iconInstanceIdx++, iconOffset += pathIconStep)
+        {
+            SkMatrix mPinPoint;
+            ok = pathMeasure.getMatrix(iconOffset, &mPinPoint);
+            if (!ok)
+                break;
 
-        mIconInstanceTransform.setConcat(mPinPoint, mIconTransform);
-        canvas.save();
-        canvas.concat(mIconInstanceTransform);
-        canvas.drawImage(pathIcon.get(), 0, 0);
-        canvas.restore();
-    }
+            mIconInstanceTransform.setConcat(mPinPoint, mIconTransform);
+            canvas.save();
+            canvas.concat(mIconInstanceTransform);
+            canvas.drawImage(pathIcon.get(), 0, 0);
+            canvas.restore();
+        }
+    } while (pathMeasure.nextContour());
 }
 
 float OsmAnd::MapRasterizer_P::lineEquation(float x1, float y1, float x2, float y2, float x) const
