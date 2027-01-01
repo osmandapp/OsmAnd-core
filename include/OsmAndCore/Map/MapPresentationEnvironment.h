@@ -80,7 +80,14 @@ namespace OsmAnd
             const float mapScaleFactor = 1.0f,
             const float symbolsScaleFactor = 1.0f,
             const std::shared_ptr<const ICoreResourcesProvider>& externalResourcesProvider = nullptr,
-            const QSet<QString> disabledAttributes = QSet<QString>());
+            const QSet<QString> disabledAttributes = QSet<QString>(),
+            const float iconsScaleFactor = 0.0f);
+        MapPresentationEnvironment(
+            const std::shared_ptr<const IMapStyle>& mapStyle,
+            const float displayDensityFactor,
+            const float mapScaleFactor,
+            const float symbolsScaleFactor,
+            const float iconsScaleFactor);
         virtual ~MapPresentationEnvironment();
 
         const std::shared_ptr<const MapStyleBuiltinValueDefinitions> styleBuiltinValueDefs;
@@ -89,6 +96,7 @@ namespace OsmAnd
         const float displayDensityFactor;
         const float mapScaleFactor;
         const float symbolsScaleFactor;
+        const float iconsScaleFactor;
         const std::shared_ptr<const ICoreResourcesProvider> externalResourcesProvider;
         const QSet<QString> disabledAttributes;
 
