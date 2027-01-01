@@ -562,7 +562,7 @@ QByteArray OsmAnd::MapRasterLayerCache::key(const IMapTiledDataProvider::Request
     stream << _environmentKey << quint32(_tileSize)
         << qint32(_mode) << qint32(_obfProvider->mode) << _fillBackground << request.tileId.x << request.tileId.y
         << qint32(request.zoom) << qint32(detailZoom(request)) << _environment->displayDensityFactor
-        << _environment->mapScaleFactor << _environment->symbolsScaleFactor
+        << _environment->mapScaleFactor << _environment->symbolsScaleFactor << _environment->iconsScaleFactor
         << _environment->getLocaleLanguageId() << qint32(_environment->getLanguagePreference());
     auto disabled = _environment->disabledAttributes.values();
     std::sort(disabled.begin(), disabled.end());
