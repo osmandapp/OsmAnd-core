@@ -30,7 +30,7 @@ namespace
 {
     using namespace OsmAnd;
     using MP = MapPrimitiviser;
-    constexpr quint32 Version = 1;
+    constexpr quint32 Version = 2;
     // Version, uncompressed length, and SHA-256 of the uncompressed graph.
     constexpr int HeaderSize = 2 * sizeof(quint32) + 32;
     constexpr quint32 MaxBytes = 128u * 1024 * 1024;
