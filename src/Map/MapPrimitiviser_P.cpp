@@ -740,7 +740,7 @@ void OsmAnd::MapPrimitiviser_P::obtainPrimitives(
     polylineEvaluator.setIntegerValue(env->styleBuiltinValueDefs->id_INPUT_MAXZOOM, detailedZoom);
 
     // Initialize shared settings for point evaluation
-    MapStyleEvaluator pointEvaluator(env->mapStyle, env->displayDensityFactor * env->mapScaleFactor);
+    MapStyleEvaluator pointEvaluator(env->mapStyle, env->displayDensityFactor);
     env->applyTo(pointEvaluator);
     pointEvaluator.setIntegerValue(env->styleBuiltinValueDefs->id_INPUT_MINZOOM, zoom);
     pointEvaluator.setIntegerValue(env->styleBuiltinValueDefs->id_INPUT_MAXZOOM, zoom);
