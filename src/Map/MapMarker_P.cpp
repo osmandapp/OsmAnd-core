@@ -544,11 +544,11 @@ std::shared_ptr<OsmAnd::MapMarker::SymbolsGroup> OsmAnd::MapMarker_P::inflateSym
             mapSymbolCaption->updateAfterCreated = _updateAfterCreated;
             mapSymbolCaption->subsection = subsection;
             mapSymbolCaption->isHidden = _isHidden;
-            mapSymbolCaption->order = order - 2;
+            mapSymbolCaption->order = MapSymbol::LayerCaptionOrder;
             mapSymbolCaption->image = textImage;
             mapSymbolCaption->contentClass = OsmAnd::MapSymbol::ContentClass::Caption;
             mapSymbolCaption->intersectsWithClasses.insert(
-                mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text_layer_caption")));
+                mapSymbolIntersectionClassesRegistry.getOrRegisterClassIdByName(QStringLiteral("text")));
             mapSymbolCaption->setOffset(
                 PointI(captionOffset.x + extraOffset.x, captionOffset.y + extraOffset.y));
             mapSymbolCaption->size = PointI(textImage->width(), textImage->height());
