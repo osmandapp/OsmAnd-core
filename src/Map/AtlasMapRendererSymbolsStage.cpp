@@ -59,6 +59,11 @@ const float OsmAnd::AtlasMapRendererSymbolsStage::_inclineThresholdOnPath2D =
 // Set maximum viewing angle when onpath-3D symbols can be displayed (60 deg)
 const float OsmAnd::AtlasMapRendererSymbolsStage::_tiltThresholdOnPath3D = qCos(qDegreesToRadians(60.0f));
 
+namespace
+{
+    const float GlyphsInversionThreshold = qSin(qDegreesToRadians(10.0f));
+}
+
 OsmAnd::AtlasMapRendererSymbolsStage::AtlasMapRendererSymbolsStage(AtlasMapRenderer* const renderer_)
     : AtlasMapRendererStage(renderer_)
 {
@@ -84,6 +89,8 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::release(bool gpuContextLost)
     }
 
     pLastAcceptedMapSymbolsByOrder->clear();
+    _previousGlyphsInversions.clear();
+    _currentGlyphsInversions.clear();
     denseSymbolsBeforeBuildings.clear();
     denseSymbolsAfterBuildings.clear();
     renderableSymbolsBeforeBuildings.clear();
@@ -133,6 +140,9 @@ void OsmAnd::AtlasMapRendererSymbolsStage::prepare(
         return;
     }
     addFadingSymbols(intersections);
+
+    _previousGlyphsInversions.swap(_currentGlyphsInversions);
+    _currentGlyphsInversions.clear();
 
     Stopwatch preparedSymbolsPublishingStopwatch(metric != nullptr);
 
@@ -2861,6 +2871,7 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
     assert(subpathEndIndex >= subpathStartIndex);
 
     const auto originalPathDirectionOnScreen = glm::normalize(exactEndPointOnScreen - exactStartPointOnScreen);
+    const SymbolInstanceKey symbolInstanceKey(onPathMapSymbol.get(), instanceParameters.get());
     // Compute path to place glyphs on
     QVector<float> pathOffsets;
     float symmetricOffset;
@@ -2871,8 +2882,7 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
         subpathStartIndex,
         is2D ? offsetFromStartPathPoint2D : offsetFromStartPathPoint3D,
         subpathEndIndex,
-        originalPathDirectionOnScreen,
-        onPathMapSymbol->textTopSide,
+        shouldInvertGlyphs(originalPathDirectionOnScreen, onPathMapSymbol->textTopSide, symbolInstanceKey),
         onPathMapSymbol->glyphsWidth,
         pathOffsets,
         symmetricOffset);
@@ -2947,6 +2957,10 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
 
     const auto directionInWorld = computePathDirection(symbolPathData.pathInWorld);
     const auto directionOnScreen = computePathDirection(symbolPathData.pathOnScreen);
+    const auto shouldInvert =
+        shouldInvertGlyphs(directionOnScreen, onPathMapSymbol->textTopSide, symbolInstanceKey);
+    if (onPathMapSymbol->textTopSide == OnPathRasterMapSymbol::TextTopSide::Readable && isNearlyVertical(directionOnScreen))
+        _currentGlyphsInversions.insert(symbolInstanceKey, shouldInvert);
 
     // Don't render fully transparent symbols
     const auto opacityFactor = getSubsectionOpacityFactor(onPathMapSymbol);
@@ -2959,8 +2973,7 @@ void OsmAnd::AtlasMapRendererSymbolsStage::obtainRenderablesFromOnPathSymbol(
             symbolPathData,
             is2D,
             directionInWorld,
-            directionOnScreen,
-            onPathMapSymbol->textTopSide,
+            shouldInvert,
             onPathMapSymbol->glyphsWidth,
             onPathMapSymbol->size.y,
             checkVisibility,
@@ -3932,8 +3945,7 @@ QVector<unsigned int> OsmAnd::AtlasMapRendererSymbolsStage::computePathForGlyphs
     const unsigned int startPathPointIndex,
     const float offsetFromStartPathPoint,
     const unsigned int endPathPointIndex,
-    const glm::vec2& directionOnScreen,
-    const OnPathRasterMapSymbol::TextTopSide textTopSide,
+    const bool shouldInvert,
     const QVector<float>& glyphsWidths,
     QVector<float>& pathOffsets,
     float& symmetricOffset) const
@@ -3978,8 +3990,6 @@ QVector<unsigned int> OsmAnd::AtlasMapRendererSymbolsStage::computePathForGlyphs
         symmetricOffset = (pathInitialLength - totalGlyphsWidth * 1.1f) / 2.0f;
         return result;
     }
-
-    const auto shouldInvert = shouldInvertGlyphs(directionOnScreen, textTopSide);
 
     auto pGlyphWidth = glyphsWidths.constData();
     if (shouldInvert)
@@ -4171,13 +4181,23 @@ QVector<glm::vec2> OsmAnd::AtlasMapRendererSymbolsStage::getPathInWorldToWorld(
 
 bool OsmAnd::AtlasMapRendererSymbolsStage::shouldInvertGlyphs(
     const glm::vec2& directionOnScreen,
-    const OnPathRasterMapSymbol::TextTopSide textTopSide)
+    const OnPathRasterMapSymbol::TextTopSide textTopSide,
+    const SymbolInstanceKey& symbolInstanceKey) const
 {
     if (textTopSide == OnPathRasterMapSymbol::TextTopSide::Left)
         return false;
     if (textTopSide == OnPathRasterMapSymbol::TextTopSide::Right)
         return true;
-    return directionOnScreen.x < 0.0f; // For text readability
+
+    const auto shouldInvert = directionOnScreen.x < 0.0f; // For text readability
+    return isNearlyVertical(directionOnScreen)
+        ? _previousGlyphsInversions.value(symbolInstanceKey, shouldInvert)
+        : shouldInvert;
+}
+
+bool OsmAnd::AtlasMapRendererSymbolsStage::isNearlyVertical(const glm::vec2& directionOnScreen)
+{
+    return qAbs(directionOnScreen.x) < GlyphsInversionThreshold;
 }
 
 bool OsmAnd::AtlasMapRendererSymbolsStage::computePlacementOfGlyphsOnPath(
@@ -4185,8 +4205,7 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::computePlacementOfGlyphsOnPath(
     const ComputedPathData& computedPathData,
     const bool is2D,
     const glm::vec2& directionInWorld,
-    const glm::vec2& directionOnScreen,
-    const OnPathRasterMapSymbol::TextTopSide textTopSide,
+    const bool shouldInvert,
     const QVector<float>& glyphsWidths,
     const float glyphHeight,
     bool checkVisibility,
@@ -4198,7 +4217,6 @@ bool OsmAnd::AtlasMapRendererSymbolsStage::computePlacementOfGlyphsOnPath(
     const auto screenToWorldFlatFactor = internalState.sizeOfPixelInWorld;
 
     const auto projectionScale = is2D ? 1.0f : pathPixelSizeInWorld;
-    const auto shouldInvert = shouldInvertGlyphs(directionOnScreen, textTopSide);
 
     // Initialize glyph input and output pointers
     const auto glyphsCount = glyphsWidths.size();
