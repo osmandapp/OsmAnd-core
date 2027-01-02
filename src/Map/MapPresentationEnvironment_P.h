@@ -130,7 +130,7 @@ namespace OsmAnd
         std::shared_ptr<const IconData> getMapIconData(const QString& name) const;
         std::shared_ptr<const IconData> getShaderOrShieldData(const QString& name) const;
 
-        bool obtainIcon(const QString& name, const float scale, sk_sp<const SkImage>& outIcon) const;
+        bool obtainIcon(const QString& name, const float scale, SymbolIcon& outIcon) const;
         bool obtainMapIcon(const QString& name, const float scale, sk_sp<const SkImage>& outIcon) const;
         bool obtainShaderOrShield(const QString& name, const float scale, sk_sp<const SkImage>& outIcon) const;
 

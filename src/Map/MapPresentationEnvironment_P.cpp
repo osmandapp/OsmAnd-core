@@ -380,7 +380,7 @@ std::shared_ptr<const OsmAnd::IconData> OsmAnd::MapPresentationEnvironment_P::ge
 bool OsmAnd::MapPresentationEnvironment_P::obtainIcon(
     const QString& name,
     const float scale,
-    sk_sp<const SkImage>& outIcon) const
+    SymbolIcon& outIcon) const
 {
     if (name.isEmpty())
         return false;

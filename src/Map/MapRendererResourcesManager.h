@@ -37,6 +37,7 @@
 #include "MapRendererTiledSymbolsResource.h"
 #include "MapRendererKeyedSymbolsResource.h"
 #include "GPUAPI.h"
+#include "SymbolImageCache.h"
 #include "TiledEntriesCollection.h"
 #include "KeyedEntriesCollection.h"
 #include "SharedResourcesContainer.h"
@@ -55,6 +56,7 @@ namespace OsmAnd
     class TiledMapSymbolsData;
     class MapSymbolsGroup;
     class MapSymbol;
+    class RasterMapSymbol;
 
     class MapRendererResourcesManager
     {
@@ -133,6 +135,10 @@ namespace OsmAnd
             QList< std::shared_ptr<MapRendererBaseResourcesCollection> >& outOtherResourcesCollections) const;
 
         // Symbols-related:
+        SymbolImageCache<QPair<QByteArray, SkColorType>> _convertedSymbolImages;
+        // Only the GPU upload thread accesses this cache. Each rendering session has its own manager.
+        QHash<QPair<QByteArray, quint32>, std::weak_ptr<const GPUAPI::ResourceInGPU>> _symbolTextures;
+        int _nextSymbolTextureCleanup = 256;
         std::chrono::high_resolution_clock::time_point _lastSymbolsUpdateTime;
         bool _postponeSymbolsUpdate;
         bool _clearSymbolsAfterUpdate;
@@ -286,6 +292,7 @@ namespace OsmAnd
         sk_sp<const SkImage> adjustImageToConfiguration(
             const sk_sp<const SkImage>& input,
             const AlphaChannelPresence alphaChannelPresence) const;
+        void adjustSymbolImage(RasterMapSymbol& symbol) const;
         void releaseGpuUploadableDataFrom(const std::shared_ptr<MapSymbol>& mapSymbol);
 
         bool updateBindingsAndTime(const MapRendererState& state, const MapRendererStateChanges updatedMask);

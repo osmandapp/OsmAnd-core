@@ -129,6 +129,13 @@ namespace OsmAnd
         bool close(bool compact = true);
         bool isOnlineTileSource() const;
 
+        // Per-instance tile payload limit in bytes. Zero (the default) disables eviction.
+        // Above 90% of the limit, storeTileData() evicts oldest rows by time down to 80%.
+        // Insertion order breaks ties and is used when time support is disabled.
+        // The newly stored row is also eligible for eviction, even on a successful write.
+        uint64_t getSizeLimit() const;
+        void setSizeLimit(uint64_t maxBytes);
+
         bool isTileTimeSupported() const;
         bool hasTimeColumn() const;
         bool enableTileTimeSupport(bool force = false);
@@ -192,10 +199,10 @@ namespace OsmAnd
         bool removePreviousTilesData(int64_t specification);
         bool removeOlderTilesData(int64_t time);
         // Evict lowest-weight raster tiles, or oldest ordinary tiles, to limit total payload bytes.
-        // When above maxBytes, reduce to targetBytes; freed pages are reused by later writes.
+        // Above 90% of maxBytes, trim to 80%. Later writes reuse the freed pages.
         // Raster caches can defer exact scans until checkIntervalBytes have been written.
-        // Between checks the payload can exceed maxBytes by less than that interval.
-        bool trimToSize(uint64_t maxBytes, uint64_t targetBytes, uint64_t checkIntervalBytes = 0);
+        // Between checks the payload can exceed the threshold by less than that interval.
+        bool trimToSize(uint64_t maxBytes, uint64_t checkIntervalBytes = 0);
         bool removeTilesData(AreaI bbox31, bool strict = true);
         bool removeTilesData(AreaI bbox31, ZoomLevel zoom, bool strict = true);
 

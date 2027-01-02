@@ -136,9 +136,7 @@ bool OsmAnd::MapRendererKeyedSymbolsResource::obtainData(
         if (!rasterMapSymbol)
             continue;
 
-        rasterMapSymbol->image = resourcesManager->adjustImageToConfiguration(
-            rasterMapSymbol->image,
-            AlphaChannelPresence::Present);
+        resourcesManager->adjustSymbolImage(*rasterMapSymbol);
     }
 
     // Get symbol subsection

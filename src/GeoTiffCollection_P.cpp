@@ -313,6 +313,7 @@ std::shared_ptr<OsmAnd::TileSqliteDatabase> OsmAnd::GeoTiffCollection_P::openCac
             cacheDb->enableTileTimeSupport();
             cacheDb->enableValueRangeSupport();
         }
+        cacheDb->setSizeLimit(256ull * 1024 * 1024);
         return cacheDb;
     }
     return nullptr;

@@ -2,6 +2,7 @@
 #define _OSMAND_CORE_MAP_RENDERER_H_
 
 #include "stdlib_common.h"
+#include <atomic>
 #include <map>
 
 #include "QtExtensions.h"
@@ -148,7 +149,7 @@ namespace OsmAnd
         // GPU worker related:
         Qt::HANDLE _gpuWorkerThreadId;
         std::unique_ptr<Concurrent::Thread> _gpuWorkerThread;
-        volatile bool _gpuWorkerThreadIsAlive;
+        std::atomic<bool> _gpuWorkerThreadIsAlive;
         QSemaphore _gpuWorkerThreadStarted;
         QMutex _gpuWorkerThreadWakeupMutex;
         QWaitCondition _gpuWorkerThreadWakeup;
@@ -160,6 +161,7 @@ namespace OsmAnd
         mutable QMutex _gpuWorkerThreadActiveMutex;
         void gpuWorkerThreadProcedure();
         void processGpuWorker();
+        void waitForGpuWorkerSync(int timeoutMs);
 
         // General:
         void invalidateFrame();

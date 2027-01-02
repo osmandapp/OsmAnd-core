@@ -29,6 +29,7 @@ namespace OsmAnd
     class MapStyleBuiltinValueDefinitions;
     struct MapStyleConstantValue;
     class ObfMapSectionInfo;
+    struct SymbolIcon;
 
     class MapPresentationEnvironment_P;
     class OSMAND_CORE_API MapPresentationEnvironment
@@ -69,6 +70,8 @@ namespace OsmAnd
 
     private:
         PrivateImplementation<MapPresentationEnvironment_P> _p;
+        friend class SymbolRasterizer_P;
+        bool obtainSymbolIcon(const QString& name, float scale, SymbolIcon& outIcon) const;
     protected:
     public:
         MapPresentationEnvironment(

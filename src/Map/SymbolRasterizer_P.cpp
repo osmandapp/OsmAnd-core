@@ -2,6 +2,7 @@
 #include "SymbolRasterizer.h"
 
 #include "QtCommon.h"
+#include <QDataStream>
 #include <QReadWriteLock>
 #include <QTextStream>
 
@@ -35,6 +36,48 @@ OsmAnd::SymbolRasterizer_P::SymbolRasterizer_P(SymbolRasterizer* const owner_)
 
 OsmAnd::SymbolRasterizer_P::~SymbolRasterizer_P()
 {
+}
+
+sk_sp<const SkImage> OsmAnd::SymbolRasterizer_P::composeLayers(
+    const QList<SymbolIcon>& layers, QByteArray& key) const
+{
+    if (layers.isEmpty())
+        return nullptr;
+    if (layers.size() == 1)
+    {
+        key = layers.first().key;
+        return layers.first().image;
+    }
+
+    // The style has already resolved shields, underlays, the main icon and overlays in draw order.
+    QDataStream stream(&key, QIODevice::WriteOnly);
+    stream << quint8('L');
+    for (const auto& layer : layers)
+        stream << layer.key;
+    if (const auto cached = _composedIcons.find(key))
+        return cached;
+
+    QList<sk_sp<const SkImage>> images;
+    images.reserve(layers.size());
+    for (const auto& layer : layers)
+        images.push_back(layer.image);
+    return _composedIcons.insert(key, SkiaUtilities::mergeImages(images));
+}
+
+static QByteArray captionKey(const QString& text, const OsmAnd::TextRasterizer::Style& style,
+    const QByteArray& backgroundKey, const std::shared_ptr<const OsmAnd::TextRasterizer>& rasterizer)
+{
+    // Custom font finders have no stable ID. Fall back to the resulting SkImage's identity.
+    const bool systemFonts = rasterizer == OsmAnd::TextRasterizer::getOnlySystemFonts();
+    if (!systemFonts && rasterizer != OsmAnd::TextRasterizer::getDefault())
+        return {};
+
+    QByteArray bytes;
+    QDataStream stream(&bytes, QIODevice::WriteOnly);
+    stream << quint8('T') << text << systemFonts << style.size << style.bold << style.italic
+        << style.color.argb << style.haloRadius << (style.haloRadius ? style.haloColor.argb : 0u)
+        << style.wrapWidth << style.maxLines << quint32(style.textAlignment) << backgroundKey;
+    return bytes;
 }
 
 void OsmAnd::SymbolRasterizer_P::rasterize(
@@ -103,14 +146,12 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                 if (!textSymbol->drawOnPath && textSymbol->shieldResourceName.isEmpty())
                     style.wrapWidth = textSymbol->wrapWidth;
 
-                QList< sk_sp<const SkImage> > backgroundLayers;
+                QList<SymbolIcon> backgroundLayers;
                 QString captionByBackground;
                 if (!textSymbol->shieldResourceName.isEmpty())
                 {
-                    sk_sp<const SkImage> shield;
-                    env->obtainIcon(textSymbol->shieldResourceName, textSymbol->scaleFactor, shield);
-
-                    if (shield)
+                    SymbolIcon shield;
+                    if (env->obtainSymbolIcon(textSymbol->shieldResourceName, textSymbol->scaleFactor, shield))
                     {
                         backgroundLayers.push_back(shield);
                         captionByBackground.append(textSymbol->shieldResourceName);
@@ -119,8 +160,8 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
 
                 for (const auto& underlayIconResourceName : textSymbol->underlayIconResourceNames)
                 {
-                    sk_sp<const SkImage> icon;
-                    if (env->obtainIcon(underlayIconResourceName, textSymbol->scaleFactor, icon) && icon)
+                    SymbolIcon icon;
+                    if (env->obtainSymbolIcon(underlayIconResourceName, textSymbol->scaleFactor, icon))
                     {
                         backgroundLayers.push_back(icon);
                         if (!captionByBackground.isEmpty())
@@ -129,11 +170,10 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                     }
                 }
 
-                sk_sp<const SkImage> backgroundImage;
-                if (backgroundLayers.size() == 1)
-                    backgroundImage = backgroundLayers.first();
-                else
-                    backgroundImage = SkiaUtilities::mergeImages(backgroundLayers);
+                QByteArray backgroundKey;
+                const auto backgroundImage = composeLayers(backgroundLayers, backgroundKey);
+                if (!backgroundImage)
+                    backgroundKey.clear();
                 style
                     .setBackgroundImage(backgroundImage)
                     .setBold(textSymbol->isBold)
@@ -148,21 +188,29 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                         .setHaloRadius(textSymbol->shadowRadius);
                 }
 
-                float lineSpacing;
-                float fontAscent;
-                float symbolExtraTopSpace;
-                float symbolExtraBottomSpace;
-                QVector<SkScalar> glyphsWidth;
-                const auto rasterizedText = owner->textRasterizer->rasterize(
-                    textSymbol->value,
-                    style,
-                    textSymbol->drawOnPath ? &glyphsWidth : nullptr,
-                    &symbolExtraTopSpace,
-                    &symbolExtraBottomSpace,
-                    &lineSpacing,
-                    &fontAscent);
-                if (!rasterizedText)
-                    continue;
+                const auto imageKey = captionKey(textSymbol->value, style, backgroundKey, owner->textRasterizer);
+                // Path layout needs glyph widths, but placement does not change the texture.
+                const auto layoutKey = qMakePair(imageKey, textSymbol->drawOnPath);
+                auto caption = imageKey.isEmpty() ? Caption{} : _captions.find(layoutKey);
+                if (!caption.image)
+                {
+                    caption.image = owner->textRasterizer->rasterize(
+                        textSymbol->value, style, textSymbol->drawOnPath ? &caption.glyphsWidth : nullptr,
+                        &caption.extraTopSpace, &caption.extraBottomSpace, &caption.lineSpacing, &caption.fontAscent);
+                    if (!caption.image)
+                        continue;
+                    if (!imageKey.isEmpty())
+                    {
+                        const auto bytes = caption.image->imageInfo().computeMinByteSize()
+                            + caption.glyphsWidth.size() * sizeof(SkScalar);
+                        caption = _captions.insert(layoutKey, caption, bytes);
+                    }
+                }
+                const auto& rasterizedText = caption.image;
+                const auto symbolExtraTopSpace = caption.extraTopSpace;
+                const auto symbolExtraBottomSpace = caption.extraBottomSpace;
+                const auto lineSpacing = caption.lineSpacing;
+                const auto fontAscent = caption.fontAscent;
 
 #if OSMAND_DUMP_SYMBOLS
                 {
@@ -191,14 +239,15 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                     const std::shared_ptr<RasterizedOnPathSymbol> rasterizedSymbol(new RasterizedOnPathSymbol(
                         group,
                         textSymbol));
-                    rasterizedSymbol->image = qMove(rasterizedText);
+                    rasterizedSymbol->image = rasterizedText;
+                    rasterizedSymbol->_imageKey = imageKey;
                     rasterizedSymbol->order = textSymbol->order;
                     rasterizedSymbol->contentType = RasterizedSymbol::ContentType::Text;
                     rasterizedSymbol->content = textSymbol->baseValue;
                     rasterizedSymbol->languageId = textSymbol->languageId;
                     rasterizedSymbol->minDistance = textSymbol->minDistance;
                     rasterizedSymbol->ignoreClick = textSymbol->ignoreClick;
-                    rasterizedSymbol->glyphsWidth = glyphsWidth;
+                    rasterizedSymbol->glyphsWidth = caption.glyphsWidth;
                     group->symbols.push_back(qMove(rasterizedSymbol));
                 }
                 else
@@ -263,6 +312,7 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                     // Publish new rasterized symbol
                     const std::shared_ptr<RasterizedSpriteSymbol> rasterizedSymbol(new RasterizedSpriteSymbol(group, textSymbol));
                     rasterizedSymbol->image = rasterizedText;
+                    rasterizedSymbol->_imageKey = imageKey;
                     rasterizedSymbol->order = textSymbol->order;
                     rasterizedSymbol->contentType = RasterizedSymbol::ContentType::Text;
                     rasterizedSymbol->content = textSymbol->baseValue != QStringViewLiteral(".")
@@ -329,44 +379,30 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
             }
             else if (const auto& iconSymbol = std::dynamic_pointer_cast<const MapPrimitiviser::IconSymbol>(symbol))
             {
-                sk_sp<const SkImage> icon;
-                if (!env->obtainIcon(iconSymbol->resourceName, iconSymbol->scaleFactor, icon) || !icon)
+                SymbolIcon icon;
+                if (!env->obtainSymbolIcon(iconSymbol->resourceName, iconSymbol->scaleFactor, icon))
                     continue;
 
-                QList< sk_sp<const SkImage> > layers;
-
+                QList<SymbolIcon> layers;
+                const auto addLayer = [&](const QString& name)
+                {
+                    SymbolIcon layer;
+                    if (env->obtainSymbolIcon(name, iconSymbol->scaleFactor, layer))
+                        layers.push_back(layer);
+                };
                 if (!iconSymbol->shieldResourceName.isEmpty())
-                {
-                    sk_sp<const SkImage> background;
-                    env->obtainIcon(iconSymbol->shieldResourceName, iconSymbol->scaleFactor, background);
-                    if (background)
-                        layers.push_back(background);
-                }
-
-                for (const auto& overlayResourceName : constOf(iconSymbol->underlayResourceNames))
-                {
-                    sk_sp<const SkImage> underlay;
-                    if (!env->obtainIcon(overlayResourceName, iconSymbol->scaleFactor, underlay) || !underlay)
-                        continue;
-
-                    layers.push_back(underlay);
-                }
+                    addLayer(iconSymbol->shieldResourceName);
+                for (const auto& name : constOf(iconSymbol->underlayResourceNames))
+                    addLayer(name);
                 layers.push_back(icon);
-                for (const auto& overlayResourceName : constOf(iconSymbol->overlayResourceNames))
-                {
-                    sk_sp<const SkImage> overlay;
-                    if (!env->obtainIcon(overlayResourceName, iconSymbol->scaleFactor, overlay) || !overlay)
-                        continue;
-
-                    layers.push_back(overlay);
-                }
+                for (const auto& name : constOf(iconSymbol->overlayResourceNames))
+                    addLayer(name);
 
                 // Compose final image
-                sk_sp<const SkImage> rasterizedIcon;
-                if (layers.size() == 1)
-                    rasterizedIcon = layers.first();
-                else
-                    rasterizedIcon = SkiaUtilities::mergeImages(layers);
+                QByteArray imageKey;
+                const auto rasterizedIcon = composeLayers(layers, imageKey);
+                if (!rasterizedIcon)
+                    continue;
 
 #if OSMAND_DUMP_SYMBOLS
                 {
@@ -387,18 +423,19 @@ void OsmAnd::SymbolRasterizer_P::rasterize(
                 PointI iconOffset;
                 if (!qFuzzyIsNull(iconSymbol->offsetFactor.x))
                 {
-                    symbolOffset.x = qRound(iconSymbol->offsetFactor.x * icon->width());
+                    symbolOffset.x = qRound(iconSymbol->offsetFactor.x * icon.image->width());
                     iconOffset.x = qRound(iconSymbol->offsetFactor.x * rasterizedIcon->width());
                 }
                 if (!qFuzzyIsNull(iconSymbol->offsetFactor.y))
                 {
-                    symbolOffset.y = qRound(iconSymbol->offsetFactor.y * icon->height());
+                    symbolOffset.y = qRound(iconSymbol->offsetFactor.y * icon.image->height());
                     iconOffset.y = qRound(iconSymbol->offsetFactor.y * rasterizedIcon->height());
                 }
 
                 // Publish new rasterized symbol
                 const std::shared_ptr<RasterizedSpriteSymbol> rasterizedSymbol(new RasterizedSpriteSymbol(group, iconSymbol));
                 rasterizedSymbol->image = rasterizedIcon;
+                rasterizedSymbol->_imageKey = imageKey;
                 rasterizedSymbol->order = iconSymbol->order;
                 rasterizedSymbol->contentType = RasterizedSymbol::ContentType::Icon;
                 rasterizedSymbol->content = iconSymbol->resourceName;

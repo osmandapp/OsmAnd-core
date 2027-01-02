@@ -32,9 +32,12 @@ OsmAnd::WeatherTileResourcesManager_P::~WeatherTileResourcesManager_P()
 {
 }
 
-std::shared_ptr<OsmAnd::WeatherTileResourceProvider> OsmAnd::WeatherTileResourcesManager_P::createResourceProvider()
+std::shared_ptr<OsmAnd::WeatherTileResourceProvider> OsmAnd::WeatherTileResourcesManager_P::getOrCreateProviderLocked()
 {
-    return std::make_shared<WeatherTileResourceProvider>(
+    if (_resourceProvider)
+        return _resourceProvider;
+
+    _resourceProvider = std::make_shared<WeatherTileResourceProvider>(
         _bandSettings,
         localCachePath,
         projResourcesPath,
@@ -43,6 +46,7 @@ std::shared_ptr<OsmAnd::WeatherTileResourceProvider> OsmAnd::WeatherTileResource
         webClient,
         _weatherSource
     );
+    return _resourceProvider;
 }
 
 std::shared_ptr<OsmAnd::WeatherTileResourceProvider> OsmAnd::WeatherTileResourcesManager_P::getResourceProvider()
@@ -53,15 +57,8 @@ std::shared_ptr<OsmAnd::WeatherTileResourceProvider> OsmAnd::WeatherTileResource
         if (_resourceProvider)
             return _resourceProvider;
     }
-    {
-        QWriteLocker scopedLocker(&_resourceProviderLock);
-
-        if (_resourceProvider)
-            return _resourceProvider;
-
-        _resourceProvider = createResourceProvider();
-        return _resourceProvider;
-    }
+    QWriteLocker scopedLocker(&_resourceProviderLock);
+    return getOrCreateProviderLocked();
 }
 
 void OsmAnd::WeatherTileResourcesManager_P::updateProvidersBandSettings()
@@ -280,7 +277,7 @@ void OsmAnd::WeatherTileResourcesManager_P::obtainValue(
     if (resourceProvider)
     {
         WeatherTileResourceProvider::ValueRequest rr;
-        rr.dateTime = AlignDateTime(request.dateTime, _weatherSource);
+        rr.dateTime = AlignDateTime(request.dateTime, resourceProvider->getWeatherSource());
         rr.point31 = request.point31;
         rr.zoom = request.zoom;
         rr.band = request.band;
@@ -296,7 +293,10 @@ void OsmAnd::WeatherTileResourcesManager_P::obtainValue(
                 const QList<double>& values,
                 const std::shared_ptr<Metric>& metric)
             {
-                callback(requestSucceeded, point31, dateTime, values[band], nullptr);
+                if (requestSucceeded)
+                    callback(true, point31, dateTime, values[band], nullptr);
+                else
+                    callback(false, point31, dateTime, 0, nullptr);
             };
         
         resourceProvider->obtainValue(rr, rc);
@@ -317,7 +317,7 @@ void OsmAnd::WeatherTileResourcesManager_P::obtainValueAsync(
     {
         WeatherTileResourceProvider::ValueRequest rr;
         rr.clientId = request.clientId;
-        rr.dateTime = AlignDateTime(request.dateTime, _weatherSource);
+        rr.dateTime = AlignDateTime(request.dateTime, resourceProvider->getWeatherSource());
         rr.point31 = request.point31;
         rr.zoom = request.zoom;
         rr.band = request.band;
@@ -545,92 +545,53 @@ bool OsmAnd::WeatherTileResourcesManager_P::clearDbCache(
     const QList<TileId>& excludeTileIds,
     const ZoomLevel zoom)
 {
-    auto resourceProvider = getResourceProvider();
-    if (resourceProvider)
-    {
-        QWriteLocker scopedLocker(&_resourceProviderLock);
-
-        if (!resourceProvider->removeTileData(tileIds, excludeTileIds, zoom, 0))
-        {
-            LogPrintf(LogSeverityLevel::Error,
-                    "Failed to delete tile ids from weather resource provider");
-        }
-
-        bool isEmpty = resourceProvider->isEmpty();
-        if (isEmpty)
-        {
-            resourceProvider->closeProvider();
-            _resourceProvider.reset();
-
-            QFileInfoList weatherFileInfos;
-            Utilities::findFiles(QDir(localCachePath),
-                QStringList() << (QStringLiteral("*weather_cache*.db")) << (QStringLiteral("*weather_tiffs.db")), weatherFileInfos, false);
-            for (const auto &weatherFileInfo: constOf(weatherFileInfos))
-            {
-                auto weatherDbCachePath = weatherFileInfo.absoluteFilePath();
-                if (!QFile(weatherDbCachePath).remove())
-                {
-                    LogPrintf(LogSeverityLevel::Error,
-                            "Failed to delete weather cache db file: %s", qPrintable(weatherDbCachePath));
-                }
-            }
-        }
-    }
-
+    QWriteLocker locker(&_resourceProviderLock);
+    if (!getOrCreateProviderLocked()->removeTileData(tileIds, excludeTileIds, zoom, 0))
+        return false;
+    removeEmptyCache();
     return true;
 }
 
 bool OsmAnd::WeatherTileResourcesManager_P::clearDbCache(int64_t beforeDateTime /*= 0*/)
 {
     if (beforeDateTime == 0)
-        beforeDateTime = QDateTime().toUTC().toMSecsSinceEpoch();
+        beforeDateTime = QDateTime::currentMSecsSinceEpoch();
 
-    bool clearBefore = beforeDateTime > 0;
+    QWriteLocker locker(&_resourceProviderLock);
+    if (!getOrCreateProviderLocked()->removeTileDataBefore(beforeDateTime))
+        return false;
+    removeEmptyCache();
+    return true;
+}
 
-    bool res = true;
-    auto resourceProvider = getResourceProvider();
-    if (resourceProvider)
+void OsmAnd::WeatherTileResourcesManager_P::removeEmptyCache()
+{
+    if (_resourceProvider.use_count() != 1 || _resourceProvider->isProcessingTiles()
+        || _resourceProvider->isDownloadingTiles() || !_resourceProvider->isEmpty())
+        return;
+
+    _resourceProvider->closeProvider();
+    _resourceProvider.reset();
+
+    const QDir cacheDir(localCachePath);
+    const auto files = cacheDir.entryList({QStringLiteral("gfs_weather_tiffs.db"), QStringLiteral("gfs_weather_raster.db"),
+        QStringLiteral("ecmwf_weather_tiffs.db"), QStringLiteral("ecmwf_weather_raster.db")}, QDir::Files);
+    for (const auto& name : files)
     {
-        QWriteLocker scopedLocker(&_resourceProviderLock);
-
-        if (!resourceProvider->removeTileDataBefore(beforeDateTime))
-        {
-            res = false;
-            LogPrintf(LogSeverityLevel::Error,
-                    "Failed to delete tile ids from weather resource provider");
-        }
-
-        bool isEmpty = resourceProvider->isEmpty();
-        if (isEmpty)
-        {
-            resourceProvider->closeProvider();
-            _resourceProvider.reset();
-
-            QFileInfoList weatherFileInfos;
-            Utilities::findFiles(QDir(localCachePath),
-                QStringList() << (QStringLiteral("*weather_cache*.db")) << (QStringLiteral("*weather_tiffs.db")), weatherFileInfos, false);
-            for (const auto &weatherFileInfo: constOf(weatherFileInfos))
-            {
-                auto weatherDbCachePath = weatherFileInfo.absoluteFilePath();
-                if (!QFile(weatherDbCachePath).remove())
-                {
-                    LogPrintf(LogSeverityLevel::Error,
-                            "Failed to delete weather cache db file: %s", qPrintable(weatherDbCachePath));
-                }
-            }
-        }
+        if (!QFile::remove(cacheDir.filePath(name)))
+            LogPrintf(LogSeverityLevel::Error, "Failed to delete weather cache db file: %s", qPrintable(name));
     }
-
-    return res;
 }
 
 OsmAnd::WeatherSource OsmAnd::WeatherTileResourcesManager_P::getWeatherSource() const
 {
+    QReadLocker locker(&_resourceProviderLock);
     return _weatherSource;
 }
 
 void OsmAnd::WeatherTileResourcesManager_P::setWeatherSource(const WeatherSource weatherSource)
 {
+    QWriteLocker locker(&_resourceProviderLock);
     _weatherSource = weatherSource;
     if (_resourceProvider)
     {

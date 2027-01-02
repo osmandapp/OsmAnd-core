@@ -28,6 +28,10 @@ namespace OsmAnd
             const QString& input,
             const bool keepAccentsAndDiacriticsInInput = true,
             const bool keepAccentsAndDiacriticsInOutput = true);
+        // Transliterate by the rules of the map's country (region = OBF section or file name)
+        OSMAND_CORE_API QString OSMAND_CORE_CALL transliterateToLatinForRegion(const QString& input, const QString& region);
+        // Languages to try when name:<lang> is missing, e.g. zh-hans, zh-hant for zh
+        OSMAND_CORE_API const QStringList& OSMAND_CORE_CALL getFallbackLanguages(const QString& lang);
         OSMAND_CORE_API QVector<int> OSMAND_CORE_CALL getTextWrapping(const QString& input, const int maxCharsPerLine, const int maxLines = 0);
         OSMAND_CORE_API QVector<QStringRef> OSMAND_CORE_CALL getTextWrappingRefs(const QString& input, const int maxCharsPerLine, const int maxLines = 0);
         OSMAND_CORE_API QStringList OSMAND_CORE_CALL wrapText(const QString& input, const int maxCharsPerLine, const int maxLines = 0);

@@ -170,9 +170,7 @@ bool OsmAnd::MapRendererTiledSymbolsResource::obtainData(
             if (!rasterMapSymbol)
                 continue;
 
-            rasterMapSymbol->image = resourcesManager->adjustImageToConfiguration(
-                rasterMapSymbol->image,
-                AlphaChannelPresence::Present);
+            resourcesManager->adjustSymbolImage(*rasterMapSymbol);
         }
     }
 
@@ -493,9 +491,7 @@ void OsmAnd::MapRendererTiledSymbolsResource::obtainDataAsync(
                         if (!rasterMapSymbol)
                             continue;
 
-                        rasterMapSymbol->image = resourcesManager->adjustImageToConfiguration(
-                            rasterMapSymbol->image,
-                            AlphaChannelPresence::Present);
+                        resourcesManager->adjustSymbolImage(*rasterMapSymbol);
                     }
                 }
             }

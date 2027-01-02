@@ -29,7 +29,8 @@ namespace OsmAnd
         mutable QReadWriteLock _resourceProviderLock;
         std::shared_ptr<WeatherTileResourceProvider> _resourceProvider;
         
-        std::shared_ptr<WeatherTileResourceProvider> createResourceProvider();
+        std::shared_ptr<WeatherTileResourceProvider> getOrCreateProviderLocked();
+        void removeEmptyCache();
 
         mutable QReadWriteLock _bandSettingsLock;
         QHash<BandIndex, std::shared_ptr<const GeoBandSettings>> _bandSettings;

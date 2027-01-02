@@ -47,6 +47,16 @@ bool OsmAnd::TileSqliteDatabase::isOnlineTileSource() const
     return _p->isOnlineTileSource();
 }
 
+uint64_t OsmAnd::TileSqliteDatabase::getSizeLimit() const
+{
+    return _p->getSizeLimit();
+}
+
+void OsmAnd::TileSqliteDatabase::setSizeLimit(uint64_t maxBytes)
+{
+    _p->setSizeLimit(maxBytes);
+}
+
 bool OsmAnd::TileSqliteDatabase::isTileTimeSupported() const
 {
     return _p->isTileTimeSupported();
@@ -345,9 +355,9 @@ bool OsmAnd::TileSqliteDatabase::removeOlderTilesData(int64_t time)
 }
 
 bool OsmAnd::TileSqliteDatabase::trimToSize(
-    uint64_t maxBytes, uint64_t targetBytes, uint64_t checkIntervalBytes /* = 0 */)
+    uint64_t maxBytes, uint64_t checkIntervalBytes /* = 0 */)
 {
-    return _p->trimToSize(maxBytes, targetBytes, checkIntervalBytes);
+    return _p->trimToSize(maxBytes, checkIntervalBytes);
 }
 
 bool OsmAnd::TileSqliteDatabase::removeTilesData(AreaI bbox31, bool strict /* = true */ )

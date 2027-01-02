@@ -36,9 +36,7 @@ namespace OsmAnd
         class СombinedPath
         {
         private:
-            int areaIndex;
             QVector<PointI> _points;
-            mutable float _lengthInPixels;
             bool _attachedToAnotherPath;
             bool _combined;
         public:
@@ -56,12 +54,10 @@ namespace OsmAnd
 
             bool isAttachedToAnotherPath() const;
             bool isAttachAllowed(
-                const std::shared_ptr<const СombinedPath>& other,
+                const СombinedPath& other,
                 const float maxGapBetweenPaths,
                 float& outGapBetweenPaths) const;
-            void attachPath(const std::shared_ptr<СombinedPath>& other);
-
-            float getLengthInPixels() const;
+            void attachPath(СombinedPath& other);
         };
 
         struct CombinePathsResult

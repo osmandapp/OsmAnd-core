@@ -1,5 +1,7 @@
 #include "AtlasMapRendererSymbolsStage.h"
 
+#include <typeinfo>
+
 #include "QtExtensions.h"
 #include "ignore_warnings_on_external_includes.h"
 #include <QSet>
@@ -32,6 +34,8 @@
 #include "OnSurfaceRasterMapSymbol.h"
 #include "Model3DMapSymbol.h"
 #include "MapSymbolsGroup.h"
+#include "MapObjectsSymbolsProvider.h"
+#include "ObfMapObject.h"
 #include "QKeyValueIterator.h"
 #include "MapSymbolIntersectionClassesRegistry.h"
 #include "Stopwatch.h"
@@ -479,44 +483,125 @@ float OsmAnd::AtlasMapRendererSymbolsStage::getFadeOpacity(
     return fade.fadingIn ? progress : 1.0f - progress;
 }
 
+namespace
+{
+    using namespace OsmAnd;
+
+    struct SymbolChange
+    {
+        int order;
+        std::shared_ptr<const MapSymbolsGroup> group;
+        MapRenderer::PublishedMapSymbols::const_iterator symbol;
+
+        quint64 objectId() const
+        {
+            const auto mapGroup = dynamic_cast<const MapObjectsSymbolsProvider::MapObjectSymbolsGroup*>(group.get());
+            const auto object = mapGroup ? dynamic_cast<const ObfMapObject*>(mapGroup->mapObject.get()) : nullptr;
+            return object ? object->id.id : ObfObjectId::invalidId().id;
+        }
+    };
+
+    // Match exact instances first so they cannot consume a duplicate's replacement.
+    template<typename Callback>
+    void forEachMissingSymbol(const MapRenderer::PublishedMapSymbolsByOrder& layout,
+        const MapRenderer::PublishedMapSymbolsByOrder& other, const Callback& visit)
+    {
+        for (auto order = layout.cbegin(); order != layout.cend(); ++order)
+        {
+            const auto otherOrder = other.constFind(order.key());
+            for (const auto& group : order.value())
+            {
+                const MapRenderer::PublishedMapSymbols* existing = nullptr;
+                if (otherOrder != other.cend())
+                {
+                    const auto otherGroup = otherOrder->find(group.first);
+                    if (otherGroup != otherOrder->end())
+                        existing = &otherGroup->second;
+                }
+                for (auto symbol = group.second.cbegin(); symbol != group.second.cend(); ++symbol)
+                {
+                    if (!existing || !existing->contains(symbol.key()))
+                        visit(SymbolChange{ order.key(), group.first, symbol });
+                }
+            }
+        }
+    }
+
+    bool sameSymbolForFade(const MapSymbol& a, const MapSymbol& b)
+    {
+        if (a.subsection != b.subsection || a.contentClass != b.contentClass || typeid(a) != typeid(b))
+            return false;
+        const auto raster = dynamic_cast<const RasterMapSymbol*>(&a);
+        if (!raster)
+            return false;
+        const auto& other = static_cast<const RasterMapSymbol&>(b);
+        if (raster->content != other.content || raster->languageId != other.languageId)
+            return false;
+
+        // Path labels and shields get new pin points at each zoom, but share one fade per symbol.
+        const auto billboard = dynamic_cast<const BillboardRasterMapSymbol*>(&a);
+        if (!billboard)
+            return true;
+        const auto& otherBillboard = static_cast<const BillboardRasterMapSymbol&>(b);
+        return billboard->drawAlongPath == otherBillboard.drawAlongPath
+            && (billboard->drawAlongPath || billboard->position31 == otherBillboard.position31);
+    }
+}
+
 void OsmAnd::AtlasMapRendererSymbolsStage::startSymbolFades(
     const MapRenderer::PublishedMapSymbolsByOrder& before,
     const MapRenderer::PublishedMapSymbolsByOrder& after)
 {
     const auto durationMs = renderer->getSymbolsFadeDuration();
     const auto nowMs = getFadeTime();
-    const auto contains = [](const MapRenderer::PublishedMapSymbolsByOrder& symbols, const int order,
-        const std::shared_ptr<const MapSymbolsGroup>& group, const std::shared_ptr<const MapSymbol>& symbol)
+    const auto fade = [&](const SymbolChange& change, const bool fadingIn)
     {
-        const auto itOrder = symbols.constFind(order);
-        if (itOrder == symbols.cend())
-            return false;
-        const auto itGroup = itOrder->find(group);
-        return itGroup != itOrder->end() && itGroup->second.contains(symbol);
+        const auto& symbol = change.symbol.key();
+        const auto itFade = _symbolFades.constFind(symbol);
+        const auto opacity = itFade != _symbolFades.cend()
+            ? getFadeOpacity(*itFade, nowMs, durationMs) : (fadingIn ? 0.0f : 1.0f);
+        _symbolFades[symbol] = { nowMs - (fadingIn ? opacity : 1.0f - opacity) * durationMs,
+            fadingIn, change.order, change.group, change.symbol.value() };
     };
-    // Symbols in one set and not in the other fade in or out; one caught in the middle goes on from its opacity
-    const auto fade = [&](const MapRenderer::PublishedMapSymbolsByOrder& from,
-        const MapRenderer::PublishedMapSymbolsByOrder& to, const bool fadingIn)
+
+    // Each zoom creates new symbol groups for the same OBF objects. Pair their symbols one to one.
+    QMultiHash<quint64, SymbolChange> removed;
+    forEachMissingSymbol(before, after, [&](const SymbolChange& change)
     {
-        for (auto itOrder = to.cbegin(); itOrder != to.cend(); ++itOrder)
+        const auto id = change.objectId();
+        if (id != ObfObjectId::invalidId().id)
+            removed.insert(id, change);
+        else
+            fade(change, false);
+    });
+    forEachMissingSymbol(after, before, [&](const SymbolChange& change)
+    {
+        const auto& symbol = change.symbol.key();
+        const auto matches = removed.equal_range(change.objectId());
+        for (auto it = matches.first; it != matches.second; ++it)
         {
-            for (const auto& group : itOrder.value())
+            const auto& previous = it->symbol.key();
+            if (!sameSymbolForFade(*previous, *symbol))
+                continue;
+
+            // Keep visible symbols opaque and continue any active fade with the new resources.
+            const auto previousFade = _symbolFades.find(previous);
+            if (previousFade == _symbolFades.end())
+                _symbolFades.remove(symbol);
+            else
             {
-                for (auto itSymbol = group.second.cbegin(); itSymbol != group.second.cend(); ++itSymbol)
-                {
-                    if (contains(from, itOrder.key(), group.first, itSymbol.key()))
-                        continue;
-                    const auto itFade = _symbolFades.constFind(itSymbol.key());
-                    const auto opacity = itFade != _symbolFades.cend()
-                        ? getFadeOpacity(*itFade, nowMs, durationMs) : (fadingIn ? 0.0f : 1.0f);
-                    _symbolFades[itSymbol.key()] = { nowMs - (fadingIn ? opacity : 1.0f - opacity) * durationMs,
-                        fadingIn, itOrder.key(), group.first, itSymbol.value() };
-                }
+                const auto opacity = getFadeOpacity(*previousFade, nowMs, durationMs);
+                _symbolFades.erase(previousFade);
+                _symbolFades[symbol] = { nowMs - opacity * durationMs, true,
+                    change.order, change.group, change.symbol.value() };
             }
+            removed.erase(it);
+            return;
         }
-    };
-    fade(before, after, true);
-    fade(after, before, false);
+        fade(change, true);
+    });
+    for (const auto& change : constOf(removed))
+        fade(change, false);
 }
 
 void OsmAnd::AtlasMapRendererSymbolsStage::addFadingSymbols(const ScreenQuadTree& intersections)

@@ -416,20 +416,24 @@ sk_sp<SkImage> OsmAnd::SkiaUtilities::createImageFromRawData(
     const QByteArray& byteArray,
     const SkAlphaType alphaType)
 {
+    constexpr int headerSize = 2 * sizeof(int);
+    if (byteArray.size() <= headerSize)
+        return nullptr;
+
+    const auto dimensions = reinterpret_cast<const int*>(byteArray.constData());
     SkBitmap bitmap;
-    auto pData = reinterpret_cast<const int*>(byteArray.data());
     if (!bitmap.tryAllocPixels(SkImageInfo::Make(
-        *pData++,
-        *pData++,
+        dimensions[0],
+        dimensions[1],
         SkColorType::kRGBA_8888_SkColorType,
         alphaType)))
     {
         return nullptr;
     }
-    const auto size = byteArray.size() - sizeof(int) * 2;
-    if (bitmap.computeByteSize() < size)
+    const auto size = static_cast<size_t>(byteArray.size() - headerSize);
+    if (bitmap.computeByteSize() != size)
         return nullptr;
-    memcpy(bitmap.getPixels(), pData, size);
+    memcpy(bitmap.getPixels(), byteArray.constData() + headerSize, size);
     bitmap.setImmutable();
     return bitmap.asImage();
 }
